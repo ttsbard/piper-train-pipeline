@@ -1,0 +1,26 @@
+# Virtual environment
+.venv/
+venv/
+ENV/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Large files and datasets
+dataset/
+dataset.tar.gz
+*.ckpt
+*.tar.gz
+
+# Private SSH Keys and credentials
+id_ed25519
+id_ed25519.pub
+.~lock.*
+
+# IDEs and editors
+.idea/
+.vscode/
+*.swp
+*~
