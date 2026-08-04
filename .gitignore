@@ -10,9 +10,19 @@ __pycache__/
 
 # Large files and datasets
 dataset/
+dataset_*/
 dataset.tar.gz
 *.ckpt
 *.tar.gz
+
+# Trained models and exports
+*.onnx
+*.onnx.json
+marina_kitagawa_*/
+
+# Sherpa artifacts (generated during conversion)
+sherpa/ru-cloned/
+sherpa/*.wav
 
 # Private SSH Keys and credentials
 id_ed25519

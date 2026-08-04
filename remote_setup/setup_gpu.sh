@@ -32,5 +32,10 @@ pip install --no-build-isolation .[train]
 
 echo "=== 6. Компиляция модуля monotonic_align ==="
 bash /root/piper1-gpl/build_monotonic_align.sh
+# build_monotonic_align.sh собирает .so в исходном дереве, но не всегда
+# устанавливает его внутрь уже установленного wheel.
+mkdir -p /opt/conda/lib/python3.10/site-packages/piper/train/vits/monotonic_align
+cp -a /root/piper1-gpl/src/piper/train/vits/monotonic_align/. \
+  /opt/conda/lib/python3.10/site-packages/piper/train/vits/monotonic_align/
 
 echo "=== Настройка завершена! ==="
