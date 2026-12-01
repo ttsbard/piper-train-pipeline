@@ -1,87 +1,164 @@
-# loca_tts — Клонирование голоса через Piper TTS (VITS)
+# Piper: от референса до обученной ONNX-модели
 
-Локальное обучение, экспорт в ONNX и деплой легковесных TTS-моделей на Windows/Android.
+Отдельные скрипты для подготовки датасета, генерации VoxCPM2 по референсу, обучения Piper с TensorBoard, продолжения из checkpoint и экспорта. Можно использовать несколько входных голосов и сохранять несколько моделей каждого голоса. Для начала используйте готовый русский датасет: **351 запись, около 24 минут, 22 050 Гц mono PCM16**.
 
-Утверждён план единого процесса подготовки данных, обучения и экспорта: [roadmap](.work/roadmaps/2026-12-01-training-pipeline.md). Контракт настройки путей и Python-окружения описан в [docs/pipeline_configuration.md](docs/pipeline_configuration.md): существующий venv задаётся через `.env`, отсутствующий разворачивается setup, по умолчанию в `.venv/`. Эти скрипты пока запланированы; после реализации основной пошаговый гайд запуска будет в этом README.
+## 1. Окружение и пути
 
-## Структура проекта
+Нужен Python 3.11 или 3.12. Для GPU — совместимая установка PyTorch/CUDA. Все команды выполняются из корня репозитория в PowerShell или Bash; активация venv не требуется.
 
-```
-.
-├── docs/                          # Документация
-│   ├── dataset_preparation.md     # Подготовка датасета (LJSpeech, Silero, M-AILABS, Whisper)
-│   ├── environment_setup.md       # Настройка локального venv и генерация тестового датасета
-│   └── presentation/              # Презентация гибридного подхода (PDF + Markdown)
-├── learning/                      # Образовательные материалы
-│   ├── learning.md                # Как устроен Piper/VITS, GAN-обучение, чекпоинты, экспорт ONNX
-│   ├── raw.md                     # Сырые Q&A-заметки по ходу обучения
-│   └── hybrid_cloning.md          # Гибридный подход: Zero-Shot TTS → синтетический датасет → Piper
-├── remote_setup/                  # Скрипты для удалённого обучения на GPU
-│   ├── setup_gpu.sh               # Автоустановка зависимостей на Vast.ai / RunPod
-│   ├── run_train_remote.sh        # Запуск обучения на удалённом сервере
-│   ├── export_onnx_remote.py      # Экспорт чекпоинта в ONNX (с патчем legacy-чекпоинтов)
-│   ├── prepare_remote_dataset.py  # Конвертация CSV-метаданных в формат Piper
-│   ├── extract_tensorboard.py     # Выгрузка метрик TensorBoard в CSV/PNG
-│   ├── start_tensorboard.sh       # Запуск TensorBoard в фоне через tmux
-│   └── README.md                  # Инструкция по развертыванию на удалённом GPU
-├── sherpa/                        # Конвертация Piper → sherpa-onnx
-│   ├── convert_piper_to_sherpa.py # Встраивание метаданных и генерация tokens.txt для sherpa-onnx
-│   ├── tokens.txt                 # Таблица фонем (символ → ID)
-│   └── espeak-ng-data/            # Фонемные правила для espeak-ng (нужны sherpa-onnx)
-├── start_tts.sh                   # Лаунчер локального HTTP-сервера
-├── tts_server.py                  # HTTP-сервер озвучки через piper-tts (Python)
-└── voice-cloning-tts.md           # Исследование: обзор подходов к клонированию голоса для AAC
+```powershell
+Copy-Item .env.example .env
+python scripts/00_setup.py --profile train
+python scripts/01_doctor.py --stage train
 ```
 
-## Быстрый старт
+В Bash первая команда: `cp .env.example .env`. Setup создаёт `.venv/` и устанавливает зависимости. Для сборки Piper `monotonic_align` нужен C/C++ компилятор: Linux `build-essential`, Windows Visual Studio Build Tools с компонентом C++. Подробнее: [установка](docs/environment_setup.md).
 
-### Локальное тестирование модели
+Если окружения и веса уже есть, сначала укажите их в `.env`:
 
-```bash
-# Установка
-python3 -m venv .venv
-source .venv/bin/activate
-pip install piper-tts
-
-# Кладём файлы модели в корень:
-#   ru_RU-irina-medium-cloned.onnx
-#   ru_RU-irina-medium-cloned.onnx.json
-
-# Запуск HTTP-сервера
-./start_tts.sh
-# Открыть http://127.0.0.1:8020
+```dotenv
+VENV_PATH=E:/ModelHub/envs/piper-py311
+GENERATOR_VENV_PATH=E:/ModelHub/envs/voxcpm2-py312
+PIPER_BASE_CHECKPOINT=E:/my-models/base.ckpt
+PIPER_BASE_CONFIG=E:/my-models/config.json
+GENERATOR_MODEL_PATH=E:/my-models/VoxCPM2
 ```
 
-### Обучение на удалённом GPU
+Можно задать любой каталог venv; если он отсутствует, setup развернёт его там. Существующее окружение проверяется и переиспользуется; установка/обновление пакетов в нём выполняется только явным `--install`. По умолчанию используются `.venv/` и отдельное `.venv-generator/`. Python, Piper и TensorBoard запускаются из выбранного окружения. Полный [контракт `.env` и путей](docs/pipeline_configuration.md).
 
-Подробная инструкция — [`remote_setup/README.md`](remote_setup/README.md).
+Если пути к моделям пустые, загрузите закреплённые версии рядом с репозиторием:
 
-Кратко:
-1. Собрать датасет в формате LJSpeech (`wavs/` + `metadata.csv`)
-2. Загрузить на Vast.ai/RunPod: `scp` датасет, чекпоинт и `remote_setup/`
-3. `./setup_gpu.sh` — установка зависимостей
-4. `tmux new -s piper_train && ./run_train_remote.sh` — запуск обучения
-5. `export_onnx_remote.py` — экспорт в ONNX
-
-### Конвертация в sherpa-onnx (Android)
-
-```bash
-python sherpa/convert_piper_to_sherpa.py \
-  --model ru_RU-irina-medium-cloned.onnx \
-  --config ru_RU-irina-medium-cloned.onnx.json \
-  --out sherpa/
+```powershell
+python scripts/02_download_models.py --for train
 ```
 
-Полученную директорию `sherpa/` можно использовать в SherpaTTS/VoxSherpa на Android.
+Они попадут в `models/piper/ru_RU-irina-medium/`. Источники, версии, размеры и SHA256 находятся в `configs/models.lock.json`. Явно заданный отсутствующий путь считается ошибкой. `OFFLINE=true` запрещает загрузки. Генератор для готового датасета не нужен.
 
-## Технологии
+## 2. Сначала проверить на готовом датасете
 
-- **Piper TTS** (VITS) — легковесная end-to-end модель, работает на CPU в real-time
-- **ONNX** — платформонезависимый формат модели (~60 МБ)
-- **sherpa-onnx** — runtime для Android TTS Engine
-- **espeak-ng** — фонемизация текста
-- **Vast.ai / RunPod / Clore.ai** — аренда GPU для обучения
+```powershell
+python scripts/03_prepare_dataset.py --source default
+python scripts/04_validate_dataset.py --dataset default-ru-v1
+python scripts/05_train.py --dataset default-ru-v1 --experiment smoke
+```
 
-## Лицензия
+`smoke` — несколько шагов для проверки всего процесса, а не качественная обученная модель. Для обычного обучения:
 
-MPL 2.0 — разрешено коммерческое использование.
+```powershell
+python scripts/05_train.py --dataset default-ru-v1 --experiment default
+```
+
+В терминале появятся **точный путь RUN**, команда продолжения и **URL TensorBoard**. Например:
+
+```text
+runs/marina/default/20261201T120000Z-a1b2c3d4/
+```
+
+Датасет копируется из `resources/default-ru-v1/`; оригинал сохраняется. Проверка пишет статистику и сохранённые train/val/test ID. Логи, метрики, контрольное аудио и checkpoints находятся внутри выбранного run. Настройки: `configs/experiments/default.yaml`; для изменения эксперимента скопируйте этот файл под новым именем. Параметры `--batch-size`, `--max-steps`, `--max-epochs`, `--device` переопределяют соответствующие значения.
+
+## 3. Продолжить обучение
+
+Подставьте путь, напечатанный вашим запуском:
+
+```powershell
+python scripts/06_resume.py --run runs/marina/default/MY_RUN --checkpoint last
+```
+
+Восстанавливаются веса, оптимизаторы, scheduler и счётчики trainer. `last` выбирается только среди целых checkpoints этого run, с проверкой SHA256. При изменении данных, разделения или сохранённого конфига продолжение блокируется. Новый fine-tune от базовых весов начинается отдельным `05_train.py` со счётчиками с нуля.
+
+Чтобы продлить завершённый smoke-прогон, задайте **общий новый предел**, например `--max-steps 8`. Для выбора конкретного файла: `--checkpoint checkpoints/periodic/step-000000004.ckpt`. Имена фактических файлов смотрите в каталоге run.
+
+TensorBoard остаётся доступен после завершения обучения. Его можно остановить:
+
+```powershell
+python scripts/06_resume.py --run runs/marina/default/MY_RUN --stop-dashboard
+```
+
+Подробности: [обучение](docs/training.md), [восстановление](docs/resume.md).
+
+## 4. Экспортировать и послушать
+
+```powershell
+python scripts/07_export.py --run runs/marina/default/MY_RUN --checkpoint best --format onnx
+python scripts/08_synthesize.py --export exports/marina/MY_EXPORT --text "Привет, проверяем обученный голос."
+```
+
+Путь экспорта печатается в терминале. Если validation ещё не сохранила `best`, укажите `--checkpoint last`. Экспорт проверяет ONNX, загружает модель через runtime и сохраняет контрольные WAV. Публикация в конечную папку происходит после успешных проверок. Каждый экспорт имеет собственный каталог и manifest; прежний результат не перезаписывается.
+
+Дополнительный пакет sherpa-onnx:
+
+```powershell
+python scripts/07_export.py --run runs/marina/default/MY_RUN --checkpoint best --format sherpa
+```
+
+Файлы и ограничения runtime описаны в [инструкции экспорта](docs/export.md).
+
+## 5. Подготовить свой голос
+
+Создайте `voices/alice/voice.yaml` по примеру `configs/voices/example.yaml`. Положите референсы и точные тексты записей:
+
+```text
+voices/alice/
+├── voice.yaml
+└── references/
+    ├── ref_01.wav
+    ├── ref_01.txt
+    ├── ref_02.wav
+    └── ref_02.txt
+```
+
+В профиле укажите `voice_id: alice`. Несколько референсов в одном профиле должны принадлежать одному голосу. `first` использует первый референс, `round_robin` чередует их между фразами. Разные люди — разные профили, например `alice` и `bob`.
+
+```powershell
+python scripts/00_setup.py --profile generator
+python scripts/02_download_models.py --for generate
+python scripts/03_prepare_dataset.py --source generate --voice alice --dataset alice-ru-v1
+python scripts/04_validate_dataset.py --dataset alice-ru-v1
+python scripts/05_train.py --voice alice --dataset alice-ru-v1 --experiment default
+```
+
+Корпус задаётся в профиле. Поставляемые 20 фраз — короткий пример интерфейса; для серьёзного обучения нужен значительно более разнообразный корпус. Повтор генерации продолжает недостающие записи; изменение референсов или настроек требует нового dataset ID. [Подготовка данных](docs/dataset_preparation.md).
+
+Готовый внешний набор `metadata.csv` + `wavs/` можно импортировать:
+
+```powershell
+python scripts/03_prepare_dataset.py --source import --input E:/my-dataset --voice alice --dataset alice-import-v1
+python scripts/04_validate_dataset.py --dataset alice-import-v1
+```
+
+Несколько голосов последовательно на одной GPU:
+
+```powershell
+python scripts/09_batch.py --voices alice,bob --experiment default --jobs 1
+```
+
+## Структура
+
+| Каталог | Содержимое |
+| --- | --- |
+| `scripts/` | Нумерованные точки входа, у каждой есть `--help` |
+| `src/piper_train_pipeline/` | Общие настройки и реализация стадий |
+| `.venv/`, `.venv-generator/` | Локальные окружения либо внешние пути из `.env` |
+| `configs/` | Профили голосов, эксперименты, реестр моделей |
+| `voices/` | Профили и личные референсы |
+| `resources/` | Готовый стартовый датасет и корпуса текстов |
+| `datasets/` | Подготовленные версии данных, QC и splits |
+| `models/`, `cache/` | Скачанные веса и промежуточные данные |
+| `runs/<voice>/<experiment>/<run>/` | Конфиг, состояние, логи и checkpoints |
+| `exports/<voice>/<export>/` | Проверенные модели и контрольное аудио |
+| `docs/` | Подробные инструкции |
+| `.work/roadmaps/` | Утверждённый план и статус реализации |
+
+`.env`, личные референсы, окружения и результаты исключены из Git. Старые `remote_setup/`, `docs/run_train*`, `start_tts.sh` и конвертер в `sherpa/` оставлены для совместимости; основной процесс использует `scripts/`.
+
+## Проверки и источники
+
+```powershell
+python -m pip install -r requirements/dev.txt
+python -m pytest tests -q
+python scripts/05_train.py --dataset default-ru-v1 --experiment smoke --dry-run
+```
+
+Версии и установка: [окружение](docs/environment_setup.md). Piper API сверяется с [официальной инструкцией](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/TRAINING.md); генератор — [VoxCPM](https://github.com/OpenBMB/VoxCPM).
+
+У Piper 1.6.0 лицензия GPL-3.0-or-later; условия моделей и данных учитываются отдельно. Происхождение стартового набора описано в [его README](resources/default-ru-v1/README.md). Публичная публикация данных или моделей этим локальным процессом не выполняется.
