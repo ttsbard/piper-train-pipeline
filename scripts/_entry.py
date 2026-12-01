@@ -35,6 +35,7 @@ SRC_DIR = REPO_ROOT / "src"
 INNER_ENV = "PIPER_PIPELINE_INNER"
 
 STAGES = {
+    "convert-reference": ("piper_train_pipeline.references", "main"),
     "00": ("piper_train_pipeline.bootstrap", "main"),
     "01": ("piper_train_pipeline.doctor", "main"),
     "02": ("piper_train_pipeline.models", "main"),
@@ -47,7 +48,7 @@ STAGES = {
     "09": ("piper_train_pipeline.batch", "main"),
 }
 
-NO_VENV_STAGES = frozenset({"00", "01"})
+NO_VENV_STAGES = frozenset({"00", "01", "convert-reference"})
 
 # Канонические ключи карты — числовые. Обёртки стадий могут передавать как
 # номер ("05"), так и имя стадии — все имена сведены к номерам здесь.

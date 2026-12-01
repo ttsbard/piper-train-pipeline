@@ -111,6 +111,14 @@ voices/alice/
 
 В профиле укажите `voice_id: alice`. Несколько референсов в одном профиле должны принадлежать одному голосу. `first` использует первый референс, `round_robin` чередует их между фразами. Разные люди — разные профили, например `alice` и `bob`.
 
+Если исходник MP3, сначала конвертируйте отдельным скриптом:
+
+```powershell
+python scripts/02_convert_reference.py --input voices/my_voice/references/my_voice.mp3
+```
+
+Путь к FFmpeg задаётся в `.env`: `FFMPEG_PATH=C:/tools/ffmpeg/bin/ffmpeg.exe`. Если пусто, скрипт ищет его в `PATH`. Рядом появится WAV mono PCM16 24 кГц; MP3 сохранится. Для замены существующего WAV нужен `--force`, другой путь задаётся через `--output`. Скрипт использует стандартную библиотеку Python и не требует venv. WAV и соответствующий TXT укажите в `voice.yaml`; профиль автоматически не меняется. Для уже готового WAV или обучения на готовом датасете FFmpeg этому pipeline не требуется.
+
 ```powershell
 python scripts/00_setup.py --profile generator
 python scripts/02_download_models.py --for generate
