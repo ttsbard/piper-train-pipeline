@@ -245,6 +245,14 @@ class TimingSession:
         if threading.current_thread() is not self._thread:
             self._thread.join(timeout=1)
         atexit.unregister(self._atexit_finish)
+        if self.voice_id and self._measured:
+            try:
+                from .time_report import summarize
+                totals = summarize(settings=self.settings, voice_id=self.voice_id)["voices"].get(self.voice_id)
+                if totals:
+                    print(f"[timing] По записанным сессиям {self.voice_id}: обучение {totals['train_seconds']:.1f} с; все стадии {totals['total_seconds']:.1f} с.")
+            except Exception:
+                pass  # The detailed report remains available separately.
 
     # -- internals ----------------------------------------------------
 

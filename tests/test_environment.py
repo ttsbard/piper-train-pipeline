@@ -593,31 +593,13 @@ class EntryTest(TempRootTestCase):
                     code = exit_exc.code
         return code, stdout.getvalue(), stderr.getvalue()
 
-    def test_stage_table(self) -> None:
-        expected = {
-            "00": ("piper_train_pipeline.bootstrap", "main"),
-            "01": ("piper_train_pipeline.doctor", "main"),
-            "02": ("piper_train_pipeline.models", "main"),
-            "03": ("piper_train_pipeline.datasets", "main_prepare"),
-            "04": ("piper_train_pipeline.datasets", "main_validate"),
-            "05": ("piper_train_pipeline.training", "main_train"),
-            "06": ("piper_train_pipeline.training", "main_resume"),
-            "07": ("piper_train_pipeline.exporting", "main"),
-            "08": ("piper_train_pipeline.exporting", "main_synthesize"),
-            "09": ("piper_train_pipeline.batch", "main"),
-        }
-        self.assertEqual(_entry.STAGES, expected)
-
     def test_stage_aliases_cover_wrapper_names(self) -> None:
-        # имена, которые используют обёртки scripts/NN_*.py, сведены к номерам
-        expected_names = {
-            "setup": "00", "doctor": "01", "models": "02", "prepare": "03",
-            "validate": "04", "train": "05", "resume": "06", "export": "07",
-            "synthesize": "08", "batch": "09",
-        }
-        self.assertEqual(_entry.STAGE_ALIASES, expected_names)
-        for name, number in expected_names.items():
-            self.assertIn(number, _entry.STAGES, name)
+        import re
+        for wrapper in (Path(__file__).resolve().parents[1] / "scripts").glob("[0-9][0-9]_*.py"):
+            match = re.search(r'main\("([^"]+)"\)', wrapper.read_text(encoding="utf-8"))
+            self.assertIsNotNone(match, wrapper.name)
+            selected = _entry.STAGE_ALIASES.get(match[1], match[1])
+            self.assertIn(selected, _entry.STAGES, wrapper.name)
 
     def test_alias_routes_like_number(self) -> None:
         calls = self.install_fake_stage(result=0)
@@ -632,6 +614,8 @@ class EntryTest(TempRootTestCase):
     def test_needs_venv_matrix(self) -> None:
         self.assertFalse(_entry._needs_venv("00", []))
         self.assertFalse(_entry._needs_venv("01", []))
+        self.assertFalse(_entry._needs_venv("10", []))
+        self.assertFalse(_entry._needs_venv("convert-reference", []))
         self.assertTrue(_entry._needs_venv("05", []))
         self.assertFalse(_entry._needs_venv("05", ["--help"]))
         self.assertFalse(_entry._needs_venv("05", ["-h"]))

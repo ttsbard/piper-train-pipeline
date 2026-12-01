@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .common import PipelineError
 from .settings import Settings
+from .timing_integration import timed_cli, update_current
 
 
 def ffmpeg_path(settings: Settings) -> Path:
@@ -63,17 +64,20 @@ def convert(source: Path, target: Path, executable: Path, *, sample_rate=24000, 
         temporary.unlink(missing_ok=True)
 
 
+@timed_cli("reference_convert")
 def main():
     parser = argparse.ArgumentParser(description="Конвертация MP3/другого аудио в референс WAV mono PCM16")
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--output", type=Path, help="По умолчанию рядом с исходником с расширением .wav")
     parser.add_argument("--sample-rate", type=int, default=24000, help="Частота референса, по умолчанию 24000")
     parser.add_argument("--force", action="store_true", help="Явно заменить существующий выходной WAV")
+    parser.add_argument("--voice", help="Необязательный voice_id для учёта времени; без него общие расходы проекта")
     args = parser.parse_args()
     settings = Settings()
     source = settings.resolve(args.input)
     target = settings.resolve(args.output) if args.output else source.with_suffix(".wav")
     duration = convert(source, target, ffmpeg_path(settings), sample_rate=args.sample_rate, force=args.force)
+    update_current(completed_items=1, audio_seconds=duration)
     print(f"Готово: {target}\n{duration:.3f} с, mono PCM16, {args.sample_rate} Гц. Исходник сохранён.")
 
 

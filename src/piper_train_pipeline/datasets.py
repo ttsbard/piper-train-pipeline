@@ -39,6 +39,7 @@ from .common import (
 )
 from .generators.voxcpm import get_generator, resolve_model_path, seed_for_id
 from .settings import Settings
+from .timing_integration import timed_cli, update_current, increment_current
 
 __all__ = [
     "DEFAULT_DATASET",
@@ -396,6 +397,7 @@ def import_dataset(source, dataset_dir, *, dataset_id: str, voice_id=None,
     write_json(manifest_path, manifest)
     if copied:
         print(f"Скопировано файлов: {copied}")
+    update_current(completed_items=copied, skipped_items=len(entries) - copied)
     return manifest
 
 
@@ -616,6 +618,7 @@ def generate_dataset(dataset_dir, voice_dir, *, adapter=None, model_path=None,
         if record and record.get("status") == "done" and out_path.is_file() \
                 and sha256(out_path) == record.get("sha256"):
             done_entries.append((ident, text))  # проверенный готовый файл — пропускаем
+            increment_current(skipped_items=1)
             continue
         ref_audio, ref_text = _pick_reference(refs, strategy, index)
         try:
@@ -633,10 +636,18 @@ def generate_dataset(dataset_dir, voice_dir, *, adapter=None, model_path=None,
             )
             samples[ident] = {"status": "done", "sha256": sha256(out_path)}
             done_entries.append((ident, text))
+            increment_current(completed_items=1)
+            try:
+                with wave.open(str(out_path), "rb") as audio:
+                    seconds = audio.getnframes() / audio.getframerate()
+                increment_current(audio_seconds=seconds)
+            except (OSError, wave.Error, EOFError, ZeroDivisionError):
+                pass  # QC reports bad audio separately; telemetry never changes generation.
         except Exception as exc:
             out_path.unlink(missing_ok=True)
             samples.pop(ident, None)
             errors.append({"id": ident, "error": str(exc)})
+            increment_current(failed_items=1)
         _write_generation_state(manifest, dataset_dir, done_entries, errors)
     # Финальная фиксация: пропущенные (проверенные готовые) сэмплы состояние не пишут,
     # поэтому после цикла статус должен быть пересчитан ещё раз.
@@ -875,6 +886,8 @@ def validate_dataset(path, sample_rate: int = DEFAULT_SAMPLE_RATE, seed: int = D
         "checked_utc": utc_now(),
     }
     write_json(path / REPORTS_DIR / VALIDATION_REPORT, report)
+    update_current(dataset_fingerprint=report["dataset_fingerprint"],
+                   completed_items=len(durations), failed_items=len(errors))
 
     # Манифест помечается ready только при полной валидности.
     manifest_path = path / MANIFEST_NAME
@@ -890,6 +903,7 @@ def validate_dataset(path, sample_rate: int = DEFAULT_SAMPLE_RATE, seed: int = D
 
 # -------------------------------------------------------------------- CLI
 
+@timed_cli("prepare")
 def main_prepare(argv=None) -> int:
     """CLI подготовки датасета: --source default|import|generate (обязателен)."""
     parser = argparse.ArgumentParser(
@@ -956,6 +970,7 @@ def main_prepare(argv=None) -> int:
     return 0
 
 
+@timed_cli("validate")
 def main_validate(argv=None) -> int:
     """CLI валидации: --dataset (обязателен), --sample-rate, --seed, --val-ratio, --test-ratio."""
     parser = argparse.ArgumentParser(

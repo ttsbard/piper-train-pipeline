@@ -40,6 +40,7 @@ from .common import (
 )
 from .compat import load_vits_model
 from .settings import Settings
+from .timing_integration import timed_cli, update_current
 from .training import resolve_checkpoint
 
 MANIFEST_SCHEMA = "piper-train-pipeline/export-manifest/1"
@@ -85,6 +86,7 @@ ESPEAK_LANGUAGE_NAMES = {
 # ---------------------------------------------------------------------------
 
 
+@timed_cli("export")
 def main(argv: Optional[Sequence[str]] = None) -> None:
     """CLI: export a trained run to an ONNX or sherpa-onnx package."""
     parser = argparse.ArgumentParser(
@@ -138,6 +140,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     print(f"export ready: {final_dir}")
 
 
+@timed_cli("synthesize")
 def main_synthesize(argv: Optional[Sequence[str]] = None) -> None:
     """CLI: synthesize WAVs from a published export, after integrity checks."""
     parser = argparse.ArgumentParser(
@@ -267,6 +270,7 @@ def export_run(
         return None
 
     staging = final_dir.parent / f"{final_dir.name}{STAGING_SUFFIX}"
+    update_current(export_id=final_dir.name)
     if staging.exists():
         raise PipelineError(
             f"Stale staging directory exists: {staging}\n"
@@ -321,7 +325,9 @@ def export_run(
         except OSError:
             pass  # keep the original failure, the failed manifest is best-effort
         raise
-    return _publish(staging, final_dir, manifest)
+    result = _publish(staging, final_dir, manifest)
+    update_current(completed_items=1)
+    return result
 
 
 def _build_export(
@@ -1003,6 +1009,7 @@ def synthesize(
             "files": files,
         },
     )
+    update_current(completed_items=len(files), audio_seconds=sum(item["seconds"] or 0 for item in files))
     return out_dir
 
 

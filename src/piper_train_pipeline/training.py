@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .common import PipelineError, load_config, read_json, safe_id, sha256, utc_now, write_json
 from .settings import Settings
+from .timing_integration import timed_cli, update_current, finish_current
 
 
 def resolve_checkpoint(run: Path, selector: str) -> Path:
@@ -172,6 +173,8 @@ def _fit(run: Path, config: dict, checkpoint: Path, *, resume: bool) -> None:
     torch.set_num_threads(min(8, os.cpu_count() or 1))
     seed_everything(parameters["seed"], workers=True)
     original = load_checkpoint(checkpoint, map_location="cpu")
+    update_current(start_global_step=original.get("global_step", 0) if resume else 0,
+                   end_global_step=original.get("global_step", 0) if resume else 0)
     allowed = inspect.signature(VitsModel.__init__).parameters
     hparams = {k: v for k, v in original.get("hyper_parameters", {}).items()
                if k in allowed and k not in ("dataset", "kwargs", "self")}
@@ -259,6 +262,7 @@ def _fit(run: Path, config: dict, checkpoint: Path, *, resume: bool) -> None:
     class StateCallback(Callback):
         def on_train_batch_end(self, trainer, model, outputs, batch, batch_idx):
             update_state(run, "running", global_step=trainer.global_step, epoch=trainer.current_epoch)
+            update_current(end_global_step=trainer.global_step)
             model.log("checkpoint_step", float(trainer.global_step), on_step=True, on_epoch=False, logger=False)
 
         def on_validation_end(self, trainer, model):
@@ -297,9 +301,15 @@ def _fit(run: Path, config: dict, checkpoint: Path, *, resume: bool) -> None:
     })
     update_state(run, "interrupted" if trainer.interrupted else "completed",
                  global_step=trainer.global_step, epoch=trainer.current_epoch)
+    update_current(end_global_step=trainer.global_step)
+    if trainer.interrupted:
+        finish_current("interrupted", exit_code=130)
 
 
 def execute(settings: Settings, run: Path, config: dict, checkpoint: Path, *, resume: bool) -> None:
+    update_current(run_id=run.name, experiment_id=config["experiment_id"],
+                   dataset_id=Path(config["dataset_path"]).name,
+                   dataset_fingerprint=config["dataset_fingerprint"])
     lock = run / ".running"
     try:
         descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -338,6 +348,7 @@ def execute(settings: Settings, run: Path, config: dict, checkpoint: Path, *, re
         lock.unlink(missing_ok=True)
 
 
+@timed_cli("train")
 def main_train() -> None:
     parser = argparse.ArgumentParser(description="Новый Piper fine-tune + TensorBoard; счётчики начинаются с нуля")
     parser.add_argument("--dataset")
@@ -390,6 +401,7 @@ def main_train() -> None:
     execute(settings, run, config, base, resume=False)
 
 
+@timed_cli("resume")
 def main_resume() -> None:
     parser = argparse.ArgumentParser(description="Восстановить полное состояние выбранного Piper run")
     parser.add_argument("--run", required=True, type=Path)

@@ -46,9 +46,10 @@ STAGES = {
     "07": ("piper_train_pipeline.exporting", "main"),
     "08": ("piper_train_pipeline.exporting", "main_synthesize"),
     "09": ("piper_train_pipeline.batch", "main"),
+    "10": ("piper_train_pipeline.time_report", "main"),
 }
 
-NO_VENV_STAGES = frozenset({"00", "01", "convert-reference"})
+NO_VENV_STAGES = frozenset({"00", "01", "10", "convert-reference"})
 
 # Канонические ключи карты — числовые. Обёртки стадий могут передавать как
 # номер ("05"), так и имя стадии — все имена сведены к номерам здесь.
@@ -63,6 +64,7 @@ STAGE_ALIASES = {
     "export": "07",
     "synthesize": "08",
     "batch": "09",
+    "report": "10",
 }
 
 
