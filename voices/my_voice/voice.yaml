@@ -7,8 +7,8 @@
   "reference_strategy": "first",
   "references": [
     {
-      "audio": "references/ref_01.wav",
-      "text_file": "references/ref_01.txt"
+      "audio": "references/my_voice.wav",
+      "text_file": "references/my_voice.txt"
     }
   ],
   "generation": {
