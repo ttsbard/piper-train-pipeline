@@ -12,4 +12,4 @@ python scripts/04_validate_dataset.py --dataset my_voice-ru-v1
 python scripts/05_train.py --voice my_voice --dataset my_voice-ru-v1 --experiment default
 ```
 
-`resources/texts/train.txt` содержит только 20 демонстрационных фраз; перед полноценной генерацией укажите в профиле свой разнообразный корпус. Изменённый корпус или референс требует нового dataset ID.
+`resources/texts/train.txt` содержит 351 уникальную фразу; короткий пример из 20 фраз находится в `resources/texts/demo.txt`. Можно указать в профиле свой корпус. Изменённый корпус или референс требует нового dataset ID.
