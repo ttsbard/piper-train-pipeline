@@ -131,6 +131,10 @@ python scripts/05_train.py --voice alice --dataset alice-ru-v1 --experiment defa
 
 ### Как выбрать нужный голос при генерации
 
+Общий русский корпус: `resources/corpora/ru/train.txt` (351 фраза), контрольные тексты — `resources/corpora/ru/eval.txt`. Он подходит для разных голосов; новый пример профиля уже ссылается на него. Старый путь `resources/texts/train.txt` сохранён для текущих запусков. Подробнее: [корпуса](resources/corpora/README.md).
+
+RU+EN в одной модели требует обработки языка каждой строки при обучении и синтезе. Сейчас обучение использует один `espeak_voice: ru`; двуязычный режим ещё не реализован. [План RU+EN](docs/bilingual_training.md).
+
 Передайте `--voice` с именем папки внутри `voices/` (либо настроенного `VOICES_DIR`). Например, для подготовленного профиля `my_voice`:
 
 ```powershell
