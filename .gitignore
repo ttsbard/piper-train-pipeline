@@ -1,5 +1,14 @@
 # Virtual environment
 .venv/
+.venv-generator/
+.env
+models/
+datasets/
+cache/
+runs/
+exports/
+voices/*/references/
+*.part
 venv/
 ENV/
 
