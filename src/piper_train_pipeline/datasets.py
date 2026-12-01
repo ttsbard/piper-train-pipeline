@@ -372,7 +372,10 @@ def import_dataset(source, dataset_dir, *, dataset_id: str, voice_id=None,
     # Быстрый идемпотентный путь: всё уже скопировано.
     if manifest.get("status") in (STATUS_PREPARED, STATUS_READY):
         if manifest.get("files") == len(entries) and \
-                all((wavs_dir / f"{ident}.wav").is_file() for ident, _, _ in entries):
+                all((wavs_dir / f"{ident}.wav").is_file() and
+                    sha256(wavs_dir / f"{ident}.wav") == sha256(_find_source_wav(src_wavs, ident, raw))
+                    for ident, _, raw in entries) and (dataset_dir / METADATA_NAME).is_file() and \
+                (dataset_dir / METADATA_NAME).read_text(encoding="utf-8") == canonical_metadata_text([(ident, text) for ident, text, _raw in entries]):
             write_json(manifest_path, manifest)
             return manifest
 
@@ -508,6 +511,8 @@ def _generation_fingerprint(*, entries, refs, strategy, voice_id, gen, sample_ra
         "sample_rate": sample_rate,
         "generation": gen,
         "model": str(model_src),
+        "model_files": {item.name: sha256(item) for item in sorted(Path(model_src).glob("*"))
+                        if item.is_file() and item.suffix in (".json", ".safetensors", ".pth", ".pt", ".py")},
     }
     blob = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(blob).hexdigest()
@@ -675,6 +680,8 @@ def _wav_stats(path: Path, expected_rate: int):
                     clipped += buf.count(32767) + buf.count(-32768)
                     total += len(buf)
             duration = nframes / rate
+            if total != nframes:
+                return "WAV обрезан: данные короче заявленного числа сэмплов", 0.0, 0.0, False
             if not math.isfinite(duration) or duration <= 0:
                 return f"некорректная длительность: {duration}", 0.0, 0.0, False
             return None, duration, (clipped / total if total else 0.0), max_abs == 0
@@ -703,8 +710,13 @@ def compute_split(entries, seed: int = DEFAULT_SEED,
         quotas.append(("val", max(1, round(total * val_ratio))))
     quotas.sort(key=lambda item: (-item[1], item[0]))
     splits: dict[str, list[str]] = {"train": [], "val": [], "test": []}
-    for text in texts:
+    active = ["train"] + (["val"] if val_ratio > 0 else []) + (["test"] if test_ratio > 0 else [])
+    for index, text in enumerate(texts):
         target = "train"
+        empty = [name for name in active if not splits[name]]
+        if len(texts) - index == len(empty):
+            splits[empty[0]].extend(sorted(groups[text]))
+            continue
         for name, quota in quotas:
             if len(splits[name]) < quota:
                 target = name
@@ -750,6 +762,11 @@ def validate_dataset(path, sample_rate: int = DEFAULT_SAMPLE_RATE, seed: int = D
         raise PipelineError(f"Каталог датасета не найден: {path}")
     errors: list[str] = []
     warnings: list[str] = []
+
+    manifest_path = path / MANIFEST_NAME
+    current_manifest = _read_manifest(manifest_path) if manifest_path.exists() else None
+    if current_manifest and current_manifest.get("status") in (STATUS_PARTIAL, STATUS_PREPARING):
+        errors.append("Подготовка датасета ещё не завершена. Продолжите 03_prepare_dataset.py перед валидацией.")
 
     entries: list[tuple[str, str]] = []
     meta = path / METADATA_NAME
@@ -908,7 +925,7 @@ def main_prepare(argv=None) -> int:
             if not args.input:
                 raise PipelineError("Для --source import требуется --input (каталог датасета или metadata-файл)")
             dataset_dir = settings.dataset(dataset_name)
-            manifest = import_dataset(Path(args.input), dataset_dir,
+            manifest = import_dataset(_resolve_rel(settings.root, args.input), dataset_dir,
                                       dataset_id=dataset_name, voice_id=args.voice, stage="import")
         else:
             if not args.voice:
@@ -916,8 +933,11 @@ def main_prepare(argv=None) -> int:
             dataset_dir = settings.dataset(dataset_name)
             voice_dir = _resolve_rel(settings.path("VOICES_DIR", "voices"), args.voice)
             print(f"Голос: {voice_dir}")
+            validate_voice_config(load_voice_config(voice_dir), voice_dir)
+            from .models import generator_path
+            model_path = generator_path(settings, download=settings.boolean("AUTO_DOWNLOAD_MODELS", True))
             manifest = generate_dataset(dataset_dir, voice_dir, root=settings.root,
-                                        settings=settings, dataset_id=dataset_name)
+                                        settings=settings, dataset_id=dataset_name, model_path=model_path)
     except PipelineError as exc:
         print(f"Ошибка: {exc}", file=sys.stderr)
         return 1

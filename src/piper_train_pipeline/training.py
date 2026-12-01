@@ -164,7 +164,7 @@ def _fit(run: Path, config: dict, checkpoint: Path, *, resume: bool) -> None:
     from torch.utils.data import Subset
     from piper.train.vits.dataset import VitsDataModule
     from piper.train.vits.lightning import VitsModel
-    from .trusted_pickle import load_checkpoint
+    from .compat.checkpoints import load_checkpoint
     from .datasets import read_metadata
 
     dataset = Path(config["dataset_path"])

@@ -72,6 +72,12 @@ def generator_path(settings: Settings, *, download: bool = False) -> Path:
         path = settings.path("GENERATOR_MODEL_PATH")
         if not path.is_dir() or not (path / "config.json").is_file():
             raise PipelineError(f"Нет выбранной локальной модели генератора: {path}")
+        required = ("audiovae.pth", "tokenizer.json", "tokenizer_config.json")
+        missing = [name for name in required if not (path / name).is_file()]
+        if not any((path / name).is_file() for name in ("model.safetensors", "pytorch_model.bin")):
+            missing.append("model.safetensors / pytorch_model.bin")
+        if missing:
+            raise PipelineError(f"Неполная модель генератора {path}: нет {', '.join(missing)}. Исправьте GENERATOR_MODEL_PATH.")
         return path
     return ensure_model(settings, "voxcpm2", download=download)
 

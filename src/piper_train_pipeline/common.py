@@ -119,6 +119,6 @@ def run_cli(function: Callable[[], _T]) -> _T:
     except KeyboardInterrupt:
         print("\nПрервано пользователем (Ctrl+C).", file=sys.stderr)
         raise SystemExit(130) from None
-    except (PipelineError, ValueError, FileNotFoundError) as error:
+    except (PipelineError, ValueError, OSError, ImportError) as error:
         print(f"Ошибка: {error}", file=sys.stderr)
         raise SystemExit(1) from None

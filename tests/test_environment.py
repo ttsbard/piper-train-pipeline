@@ -482,7 +482,7 @@ class DoctorTest(TempRootTestCase):
             args = cmd[1:]
             if args == ["-V"]:
                 return completed(0, stdout=version)
-            if len(args) >= 2 and args[0] == "-c" and "find_spec" in args[1]:
+            if len(args) >= 2 and args[0] == "-c" and "importlib.import_module" in args[1]:
                 names = json.loads(args[2])
                 status = {name: True for name in names}
                 if modules_status is not None:

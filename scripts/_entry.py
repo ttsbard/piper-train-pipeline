@@ -125,7 +125,7 @@ def _relaunch(python: Path) -> None:
     cmd = [str(python), str(script), *sys.argv[1:]]
     env = dict(os.environ)
     env[INNER_ENV] = "1"  # страж: внутренний запуск повторно не перенаправляется
-    print(f"Перенаправляю запуск в выбранное окружение: {python}")
+    print(f"Перенаправляю запуск в выбранное окружение: {python}", flush=True)
     try:
         proc = subprocess.run(cmd, env=env)
     except OSError as error:
@@ -169,26 +169,20 @@ def main(stage: str) -> None:
         )
         raise SystemExit(2)
 
-    argv = sys.argv[1:]
-    if _needs_venv(stage, argv):
-        _enter_venv(stage, argv)
-
-    module_name, func_name = spec
     from piper_train_pipeline.common import PipelineError, run_cli
-
-    try:
-        module = importlib.import_module(module_name)
-    except ModuleNotFoundError as error:
-        missing = getattr(error, "name", "") or ""
-        if missing.split(".")[0] == "piper_train_pipeline":
-            raise PipelineError(f"Стадия {stage} ещё не реализована: нет модуля {module_name}.") from error
-        raise PipelineError(
-            f"Не хватает зависимости {missing!r}: настройте окружение — python scripts/00_setup.py"
-        ) from error
-    func = getattr(module, func_name, None)
-    if func is None or not callable(func):
-        raise PipelineError(f"В модуле {module_name} нет функции {func_name}.")
-
-    result = run_cli(func)
+    def dispatch():
+        argv = sys.argv[1:]
+        if _needs_venv(stage, argv):
+            _enter_venv(stage, argv)
+        module_name, func_name = spec
+        try:
+            module = importlib.import_module(module_name)
+        except ModuleNotFoundError as error:
+            raise PipelineError(f"Не хватает модуля {error.name!r}. Выполните setup нужного профиля.") from error
+        func = getattr(module, func_name, None)
+        if not callable(func):
+            raise PipelineError(f"В модуле {module_name} нет функции {func_name}.")
+        return func()
+    result = run_cli(dispatch)
     if isinstance(result, int) and result != 0:
         raise SystemExit(result)

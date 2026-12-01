@@ -250,6 +250,18 @@ def main(argv: Optional[list] = None) -> int:
         return 0
 
     if need_create:
+        _ensure_requirements(reqs)
+    if profile != "core":
+        version_probe = subprocess.run([str(base_python if need_create else python), "-c",
+                                        "import json,sys; print(json.dumps(list(sys.version_info[:2])))"],
+                                       capture_output=True, text=True)
+        try:
+            version = tuple(json.loads(version_probe.stdout.strip()))
+        except (ValueError, TypeError):
+            raise PipelineError("Не удалось определить версию Python для выбранного окружения.")
+        if version not in ((3, 11), (3, 12)):
+            raise PipelineError("Для тяжёлых профилей выберите Python 3.11 или 3.12 через --python либо существующий venv.")
+    if need_create:
         _create_venv(base_python, venv_dir)
     _ensure_requirements(reqs)
     _pip_install(python, reqs, upgrade=update_existing)

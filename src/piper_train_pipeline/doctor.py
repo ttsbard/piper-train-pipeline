@@ -1,7 +1,7 @@
 """Doctor: проверка окружения «только чтение» — интерпретатор, зависимости, пути, GPU.
 
 Ничего не изменяет на диске и не обращается в сеть: импортируемые модули
-проверяются в выбранном интерпретаторе через ``importlib.util.find_spec``
+проверяются реальным импортом в выбранном интерпретаторе
 в подпроцессе, GPU — через короткий скрипт ``torch`` (стадия train).
 
 Коды выхода: 0 — всё готово; 1 — интерпретатор отсутствует или не запускается;
@@ -39,12 +39,13 @@ EXIT_NO_INTERPRETER = 1
 EXIT_MISSING_IMPORTS = 2
 
 _IMPORT_CHECK_CODE = (
-    "import importlib.util, json, sys\n"
+    "import importlib, json, sys\n"
     "result = {}\n"
     "for name in json.loads(sys.argv[1]):\n"
     "    try:\n"
-    "        result[name] = importlib.util.find_spec(name) is not None\n"
-    "    except (ImportError, ValueError):\n"
+    "        importlib.import_module(name)\n"
+    "        result[name] = True\n"
+    "    except Exception:\n"
     "        result[name] = False\n"
     "print(json.dumps(result))\n"
 )
