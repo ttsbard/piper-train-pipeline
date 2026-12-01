@@ -2,13 +2,15 @@
 .venv/
 .venv-generator/
 .env
-models/
-datasets/
-cache/
-runs/
-exports/
+/models/
+/datasets/
+/cache/
+/runs/
+/exports/
 voices/*/references/
 *.part
+/.work/tmp/
+/voices/pipeline-smoke/
 venv/
 ENV/
 

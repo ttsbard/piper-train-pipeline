@@ -1,0 +1,9 @@
+-r core.txt
+piper-tts[train]==1.6.0
+torch==2.11.0
+lightning==2.6.5
+tensorboard==2.21.0
+onnx==1.22.0
+onnxruntime==1.28.0
+numpy==2.4.6
+librosa==0.11.0

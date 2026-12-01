@@ -1,0 +1,18 @@
+{
+  "seed": 42,
+  "sample_rate": 22050,
+  "espeak_voice": "ru",
+  "batch_size": 8,
+  "num_workers": 0,
+  "max_epochs": 1000,
+  "max_steps": -1,
+  "learning_rate": 0.0002,
+  "learning_rate_d": 0.0001,
+  "checkpoint_every_steps": 100,
+  "keep_periodic": 3,
+  "keep_best": 3,
+  "monitor": "val_loss",
+  "monitor_mode": "min",
+  "trim_silence": false,
+  "tensorboard": true
+}
