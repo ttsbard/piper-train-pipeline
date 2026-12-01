@@ -1,0 +1,19 @@
+{
+  "voice_id": "my_voice",
+  "language": "ru",
+  "sample_rate": 22050,
+  "seed": 42,
+  "corpus": "resources/texts/train.txt",
+  "reference_strategy": "first",
+  "references": [
+    {
+      "audio": "references/ref_01.wav",
+      "text_file": "references/ref_01.txt"
+    }
+  ],
+  "generation": {
+    "cfg_value": 2.0,
+    "inference_timesteps": 10,
+    "normalize": false
+  }
+}
