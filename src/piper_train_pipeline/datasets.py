@@ -898,7 +898,7 @@ def main_prepare(argv=None) -> int:
                         help="default — готовый датасет из configs/datasets/default.yaml; "
                              "import — копия чужого датасета из --input; generate — синтез голосом --voice")
     parser.add_argument("--dataset", default=None,
-                        help=f"имя или путь датасета (по умолчанию DEFAULT_DATASET: {DEFAULT_DATASET})")
+                        help="выходной каталог; для generate по умолчанию <voice>-ru-v1, для готовых данных DEFAULT_DATASET")
     parser.add_argument("--voice", default=None, help="имя голоса (каталог в VOICES_DIR)")
     parser.add_argument("--input", default=None,
                         help="источник для --source import: каталог датасета или metadata-файл")
@@ -930,6 +930,7 @@ def main_prepare(argv=None) -> int:
         else:
             if not args.voice:
                 raise PipelineError("Для --source generate требуется --voice (каталог в VOICES_DIR)")
+            dataset_name = args.dataset or f"{args.voice}-ru-v1"
             dataset_dir = settings.dataset(dataset_name)
             voice_dir = _resolve_rel(settings.path("VOICES_DIR", "voices"), args.voice)
             print(f"Голос: {voice_dir}")

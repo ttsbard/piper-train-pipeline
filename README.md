@@ -97,6 +97,14 @@ python scripts/07_export.py --run runs/marina/default/MY_RUN --checkpoint best -
 
 ## 5. Подготовить свой голос
 
+**Для уже настроенного my_voice — одна команда по полному дефолтному корпусу из 351 фразы:**
+
+```powershell
+python scripts/03_prepare_dataset.py --source generate --voice my_voice
+```
+
+Выходная папка выбирается автоматически: `datasets/my_voice-ru-v1/`. Указывать `--dataset` необязательно; этот аргумент нужен только для другого имени результата. Повтор той же команды продолжает незавершённую генерацию с теми же входами.
+
 Создайте `voices/alice/voice.yaml` по примеру `configs/voices/example.yaml`. Положите референсы и точные тексты записей:
 
 ```text
