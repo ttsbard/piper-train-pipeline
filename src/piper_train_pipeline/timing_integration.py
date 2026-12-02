@@ -106,7 +106,7 @@ def _metadata(kind, argv, settings):
     if kind in ("prepare", "validate", "train"):
         dataset = _option(argv, "--dataset")
         if not dataset:
-            dataset = f"{_option(argv, '--voice')}-ru-v1" if stage == "generate" and _option(argv, "--voice") else settings.get("DEFAULT_DATASET", "default-ru-v1")
+            dataset = f"{_option(argv, '--voice')}-ru-v1" if stage == "generate" and _option(argv, "--voice") else settings.get("DEFAULT_DATASET", "my_voice-ru-v1")
         path = settings.dataset(dataset)
         manifest = _read(path / "manifest.json")
         fields.update(dataset_id=manifest.get("dataset_id", path.name))

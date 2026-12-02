@@ -2,18 +2,24 @@
 .venv/
 .venv-generator/
 .env
+.tmp/
+/.work/
 /models/
 /datasets/
 /cache/
 /runs/
 /exports/
 /logs/
-voices/*/references/
-*.part
-/.work/tmp/
-/voices/pipeline-smoke/
 venv/
 ENV/
+
+# Voices: ignore every voice directory, keep only my_voice's config/docs.
+/voices/*/
+!/voices/my_voice/
+/voices/my_voice/*
+!/voices/my_voice/voice.yaml
+!/voices/my_voice/README.md
+/voices/*/references/
 
 # Python cache
 __pycache__/
@@ -30,11 +36,6 @@ dataset.tar.gz
 # Trained models and exports
 *.onnx
 *.onnx.json
-marina_kitagawa_*/
-
-# Sherpa artifacts (generated during conversion)
-sherpa/ru-cloned/
-sherpa/*.wav
 
 # Private SSH Keys and credentials
 id_ed25519

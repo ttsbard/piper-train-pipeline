@@ -3,12 +3,12 @@
   "language": "ru",
   "sample_rate": 22050,
   "seed": 42,
-  "corpus": "resources/texts/train.txt",
+  "corpus": "resources/corpora/ru/train.txt",
   "reference_strategy": "first",
   "references": [
     {
-      "audio": "references/my_voice.wav",
-      "text_file": "references/my_voice.txt"
+      "audio": "references/ref_01.wav",
+      "text_file": "references/ref_01.txt"
     }
   ],
   "generation": {

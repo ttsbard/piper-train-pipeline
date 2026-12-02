@@ -171,6 +171,8 @@ def _fit(run: Path, config: dict, checkpoint: Path, *, resume: bool) -> None:
     dataset = Path(config["dataset_path"])
     parameters = config["parameters"]
     torch.set_num_threads(min(8, os.cpu_count() or 1))
+    if torch.cuda.is_available():
+        torch.set_float32_matmul_precision("high")
     seed_everything(parameters["seed"], workers=True)
     original = load_checkpoint(checkpoint, map_location="cpu")
     update_current(start_global_step=original.get("global_step", 0) if resume else 0,
@@ -364,7 +366,7 @@ def main_train() -> None:
     args = parser.parse_args()
     settings = Settings()
     from .models import piper_paths
-    dataset = settings.dataset(args.dataset or settings.get("DEFAULT_DATASET", "default-ru-v1"))
+    dataset = settings.dataset(args.dataset or settings.get("DEFAULT_DATASET", "my_voice-ru-v1"))
     _report, fingerprint = validated_dataset(dataset)
     manifest = read_json(dataset / "manifest.json")
     voice = safe_id(args.voice or manifest.get("voice_id") or dataset.name)
@@ -408,6 +410,8 @@ def main_resume() -> None:
     parser.add_argument("--checkpoint", default="last")
     parser.add_argument("--max-steps", type=int, help="Новый общий предел global_step, не число дополнительных шагов")
     parser.add_argument("--max-epochs", type=int)
+    parser.add_argument("--num-workers", type=int)
+    parser.add_argument("--checkpoint-every-steps", type=int)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--stop-dashboard", action="store_true")
     parser.add_argument("--clear-stale-lock", action="store_true")
@@ -432,13 +436,18 @@ def main_resume() -> None:
         if process_command(pid): raise PipelineError(f"Процесс {pid} ещё существует; lock сохранён.")
         (run / ".running").unlink()
     checkpoint = resolve_checkpoint(run, args.checkpoint)
-    for key in ("max_steps", "max_epochs"):
+    for key in ("max_steps", "max_epochs", "num_workers", "checkpoint_every_steps"):
         if getattr(args, key) is not None: config["parameters"][key] = getattr(args, key)
+    if config["parameters"]["num_workers"] < 0 or config["parameters"]["checkpoint_every_steps"] < 1:
+        raise PipelineError("num_workers должен быть >= 0, а checkpoint_every_steps >= 1.")
     if args.dry_run:
         print(json.dumps({"run_path": str(run), "checkpoint": str(checkpoint), "config": config}, indent=2, ensure_ascii=False))
         return
-    if args.max_steps is not None or args.max_epochs is not None:
+    if any(getattr(args, k) is not None for k in ("max_steps", "max_epochs", "num_workers", "checkpoint_every_steps")):
         history = read_json(run / "resume_history.json") if (run / "resume_history.json").exists() else []
-        history.append({"at": utc_now(), "checkpoint": str(checkpoint), "max_steps": config["parameters"]["max_steps"], "max_epochs": config["parameters"]["max_epochs"]})
+        history.append({"at": utc_now(), "checkpoint": str(checkpoint), "max_steps": config["parameters"]["max_steps"],
+                        "max_epochs": config["parameters"]["max_epochs"],
+                        "num_workers": config["parameters"]["num_workers"],
+                        "checkpoint_every_steps": config["parameters"]["checkpoint_every_steps"]})
         write_json(run / "resume_history.json", history)
     execute(settings, run, config, checkpoint, resume=True)

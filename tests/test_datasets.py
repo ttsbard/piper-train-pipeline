@@ -1,8 +1,10 @@
 """Dataset import, validation and resumable generation against the real shared modules."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib
+import io
 import json
 import math
 import os
@@ -24,6 +26,7 @@ REPO = SRC.parent
 from piper_train_pipeline import datasets  # noqa: E402
 from piper_train_pipeline.common import PipelineError  # noqa: E402
 from piper_train_pipeline.generators.voxcpm import resolve_model_path, seed_for_id  # noqa: E402
+from piper_train_pipeline.settings import Settings  # noqa: E402
 
 
 # ---------------------------------------------------------------- helpers
@@ -163,7 +166,7 @@ class TestImport(unittest.TestCase):
             root = Path(td)
             src = make_source(root, simple_items(3))
             ds = root / "ds"
-            manifest = datasets.import_dataset(src, ds, dataset_id="ds", voice_id="marina")
+            manifest = datasets.import_dataset(src, ds, dataset_id="ds", voice_id="alice")
             self.assertEqual((ds / "metadata.csv").read_text(encoding="utf-8"),
                              "".join(f"{ident}|{text}\n" for ident, (text, _) in simple_items(3).items()))
             self.assertTrue((ds / "wavs" / "a1.wav").is_file())
@@ -171,7 +174,7 @@ class TestImport(unittest.TestCase):
             self.assertEqual(manifest["schema_version"], 1)
             self.assertEqual(manifest["status"], "prepared")
             self.assertEqual(manifest["files"], 3)
-            self.assertEqual(manifest["voice_id"], "marina")
+            self.assertEqual(manifest["voice_id"], "alice")
             self.assertEqual(manifest["sample_rate"], 22050)
             self.assertTrue(manifest["source_fingerprint"])
             self.assertEqual(manifest["dataset_id"], "ds")
@@ -248,7 +251,7 @@ class TestImport(unittest.TestCase):
             root = Path(td)
             src = make_source(root, simple_items(2))
             ds = root / "ds"
-            datasets.import_dataset(src, ds, dataset_id="ds", voice_id="marina")
+            datasets.import_dataset(src, ds, dataset_id="ds", voice_id="alice")
             with self.assertRaises(PipelineError):
                 datasets.import_dataset(src, ds, dataset_id="ds", voice_id="irina")
             other = root / "other"
@@ -640,19 +643,67 @@ class TestHelpersAndCLI(unittest.TestCase):
             self.assertEqual(datasets.main_prepare(
                 ["--source", "generate", "--dataset", str(Path(td) / "ds")]), 1)
 
-    def test_cli_default_mode_with_parent_resource(self):
-        # Родительский готовый датасет resources/default-ru-v1 (351 WAV) целиком.
+    def test_cli_default_mode_reads_dataset_config(self):
+        # --source default: готовый датасет из configs/datasets/default.yaml
+        # временного корня (репозиторный configs/datasets больше не поставляется).
         with tempfile.TemporaryDirectory() as td:
-            ds = Path(td) / "ds"
-            code = datasets.main_prepare(["--source", "default", "--dataset", str(ds)])
-            self.assertEqual(code, 0)
+            root = Path(td)
+            (root / "configs" / "datasets").mkdir(parents=True)
+            make_source(root, simple_items(3))
+            (root / "configs" / "datasets" / "default.yaml").write_text(
+                json.dumps({"dataset_id": "alice-ru-v1", "voice_id": "alice",
+                            "source": "source"}, ensure_ascii=False), encoding="utf-8")
+            settings = Settings(root=root)
+            with mock.patch.dict(os.environ, {"TIMING_DIR": str(root / "timing")}), \
+                    mock.patch("piper_train_pipeline.timing_integration.Settings",
+                               return_value=settings), \
+                    mock.patch.object(datasets, "Settings", return_value=settings):
+                self.assertEqual(datasets.main_prepare(["--source", "default"]), 0)
+            ds = root / "datasets" / "alice-ru-v1"
             with open(ds / "manifest.json", encoding="utf-8") as handle:
                 manifest = json.load(handle)
-            self.assertEqual(manifest["files"], 351)
-            self.assertEqual(manifest["voice_id"], "marina")
+            self.assertEqual(manifest["files"], 3)
+            self.assertEqual(manifest["voice_id"], "alice")
+            self.assertEqual(manifest["dataset_id"], "alice-ru-v1")
             self.assertEqual(manifest["status"], "prepared")
-            self.assertEqual(datasets.main_validate(["--dataset", str(ds)]), 0)
-            self.assertEqual(sum(len(read_split(ds, name)) for name in datasets.SPLIT_FILES), 351)
+
+    def test_cli_voice_infers_generate_source(self):
+        # Без --source: задан --voice → источник «generate» (датасет <voice>-ru-v1).
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            voice_dir, _ = make_voice(root)
+            adapter = FakeAdapter()
+            settings = Settings(root=root)
+            with mock.patch.dict(os.environ, {"TIMING_DIR": str(root / "timing")}), \
+                    mock.patch("piper_train_pipeline.timing_integration.Settings",
+                               return_value=settings), \
+                    mock.patch.object(datasets, "Settings", return_value=settings), \
+                    mock.patch("piper_train_pipeline.models.generator_path",
+                               return_value=root / "models" / "generator"), \
+                    mock.patch.object(datasets, "get_generator", return_value=adapter):
+                self.assertEqual(datasets.main_prepare(["--voice", "v1"]), 0)
+            ds = root / "datasets" / "v1-ru-v1"
+            with open(ds / "manifest.json", encoding="utf-8") as handle:
+                manifest = json.load(handle)
+            self.assertEqual(manifest["voice_id"], "v1")
+            self.assertEqual(manifest["status"], "prepared")
+            self.assertEqual(manifest["files"], 3)
+            self.assertEqual(len(adapter.calls), 3)
+
+    def test_cli_source_hint_without_voice_or_input(self):
+        # Без --source, --voice и --input — понятная ошибка с подсказкой.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            settings = Settings(root=root)
+            stderr = io.StringIO()
+            with mock.patch.dict(os.environ, {"TIMING_DIR": str(root / "timing")}), \
+                    mock.patch("piper_train_pipeline.timing_integration.Settings",
+                               return_value=settings), \
+                    mock.patch.object(datasets, "Settings", return_value=settings), \
+                    contextlib.redirect_stderr(stderr):
+                self.assertEqual(datasets.main_prepare([]), 1)
+            self.assertIn("--voice", stderr.getvalue())
+            self.assertIn("--input", stderr.getvalue())
 
     def test_scripts_reference_entry(self):
         prepare = (REPO / "scripts" / "03_prepare_dataset.py").read_text(encoding="utf-8")

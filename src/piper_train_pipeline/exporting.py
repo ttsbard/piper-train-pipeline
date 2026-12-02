@@ -6,7 +6,7 @@ final directory only after
 
 * the ONNX graph passes ``onnx.checker`` and an ONNX Runtime smoke run,
 * a real synthesis smoke test through the public ``piper.PiperVoice`` API
-  produced non-empty WAV controls from ``resources/texts/eval.txt``.
+  produced non-empty WAV controls from ``resources/corpora/ru/eval.txt``.
 
 If anything fails, staging stays behind with a ``manifest.json`` of
 ``"status": "failed"``; no final directory is ever published incomplete.
@@ -57,6 +57,13 @@ OPSET_VERSION = 15
 SCALES = (0.667, 1.0, 0.8)
 SMOKE_WAV_LIMIT = 3
 DUMMY_INPUT_LENGTH = 50
+
+# Phrases for export smoke synthesis; relative to the repository root.
+EVAL_TEXT_REL = Path("resources") / "corpora" / "ru" / "eval.txt"
+# Same file relative to RESOURCES_DIR (which defaults to <root>/resources).
+EVAL_TEXT_SUB = EVAL_TEXT_REL.relative_to(Path("resources"))
+# Layout before the corpora consolidation; explicit user paths still accepted.
+LEGACY_EVAL_TEXT_REL = Path("resources") / "texts" / "eval.txt"
 
 # Best-effort espeak voice code -> human readable language name. Only used
 # when the voice config carries no language of its own; the config always wins.
@@ -153,7 +160,7 @@ def main_synthesize(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument(
         "--text-file",
         default=None,
-        help="One phrase per line (default: resources/texts/eval.txt)",
+        help="One phrase per line (default: resources/corpora/ru/eval.txt)",
     )
     parser.add_argument(
         "--text", default=None, help="Synthesize this text instead of a file"
@@ -168,13 +175,7 @@ def main_synthesize(argv: Optional[Sequence[str]] = None) -> None:
 
     settings = Settings()
     args.export = settings.resolve(args.export)
-    text_file = args.text_file
-    if text_file is None:
-        text_file = str(
-            settings.path("RESOURCES_DIR", settings.root / "resources")
-            / "texts"
-            / "eval.txt"
-        )
+    text_file = _eval_text_path(settings, args.text_file)
 
     out_dir = synthesize(
         export=args.export,
@@ -372,12 +373,7 @@ def _build_export(
     validation = _validate_onnx(staging / MODEL_NAME, num_symbols, num_speakers)
 
     # --- smoke synthesis (public piper API, real WAV controls) ------------
-    if eval_text_path is None:
-        eval_text_path = (
-            settings.path("RESOURCES_DIR", settings.root / "resources")
-            / "texts"
-            / "eval.txt"
-        )
+    eval_text_path = _eval_text_path(settings, eval_text_path)
     eval_lines = _eval_lines(eval_text_path)
     smoke_dir = staging / SAMPLES_DIR_NAME
     smoke_dir.mkdir()
@@ -662,6 +658,23 @@ def _smoke_synthesize(
     return records
 
 
+def _eval_text_path(settings: Settings, value: Optional[Path]) -> Path:
+    """Default eval phrases location, or an explicit user path.
+
+    An explicit legacy ``resources/texts/eval.txt`` whose file is missing falls
+    back to the consolidated ``resources/corpora/ru/eval.txt``.
+    """
+    if value is None:
+        return settings.path("RESOURCES_DIR", settings.root / "resources") / EVAL_TEXT_SUB
+    path = Path(value)
+    if not path.is_file() and \
+            str(path).replace("\\", "/").endswith(LEGACY_EVAL_TEXT_REL.as_posix()):
+        candidate = settings.resolve(EVAL_TEXT_REL)
+        if candidate.is_file():
+            return candidate
+    return path
+
+
 def _eval_lines(eval_text_path: Path, limit: int = SMOKE_WAV_LIMIT) -> list[str]:
     """First ``limit`` non-empty lines of the eval phrases file."""
     if not eval_text_path.is_file():
@@ -695,10 +708,10 @@ def _build_sherpa(
     """Assemble the sherpa-onnx package next to the plain ONNX export.
 
     Layout: ``sherpa/{model.onnx, tokens.txt, espeak-ng-data/}``. The root
-    ``manifest.json`` / ``config.json`` stay at the export root. Adapted from
-    ``sherpa/convert_piper_to_sherpa.py`` **without** the fake-token padding
-    hack: only real symbols with their real ids are written, so no id can ever
-    point past the embedding table.
+    ``manifest.json`` / ``config.json`` stay at the export root. This built-in
+    converter reimplements the classic piper → sherpa-onnx conversion
+    **without** the fake-token padding hack: only real symbols with their real
+    ids are written, so no id can ever point past the embedding table.
     """
     import onnx  # lazy
 

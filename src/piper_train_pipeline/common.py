@@ -33,7 +33,7 @@ def safe_id(value: str) -> str:
     if not text or text in (".", "..") or not _ID_RE.fullmatch(text):
         raise PipelineError(
             f"Недопустимый идентификатор: {text!r}. Разрешены латинские буквы, цифры "
-            "и знаки '.', '_', '-'; первый символ — буква или цифра (пример: default-ru-v1)."
+            "и знаки '.', '_', '-'; первый символ — буква или цифра (пример: my_voice-ru-v1)."
         )
     return text
 

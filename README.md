@@ -1,212 +1,248 @@
-# Piper: от референса до обученной ONNX-модели
+# Piper Voice Trainer
 
-Отдельные скрипты для подготовки датасета, генерации VoxCPM2 по референсу, обучения Piper с TensorBoard, продолжения из checkpoint и экспорта. Можно использовать несколько входных голосов и сохранять несколько моделей каждого голоса. Для начала используйте готовый русский датасет: **351 запись, около 24 минут, 22 050 Гц mono PCM16**.
+Turn a short voice sample into a fast, offline Piper `.onnx` model.
+Обучение локальной голосовой модели Piper `.onnx` по короткому образцу речи.
 
-## 1. Окружение и пути
+**[English](#english) | [На русском](#русский)**
 
-Нужен Python 3.11 или 3.12. Для GPU — совместимая установка PyTorch/CUDA. Все команды выполняются из корня репозитория в PowerShell или Bash; активация venv не требуется.
+<a id="english"></a>
+
+## English
+
+**Piper Voice Trainer** is an end-to-end local pipeline for creating custom single-speaker [Piper](https://github.com/OHF-Voice/piper1-gpl) TTS voices from a short (`10–30 s`) reference recording.
+
+Instead of recording 30+ minutes of studio audio manually, the pipeline uses [VoxCPM2](https://github.com/OpenBMB/VoxCPM) locally to synthesize a clean training dataset in your target voice, fine-tunes a base Piper VITS checkpoint with live TensorBoard monitoring, and exports a verified `.onnx` + `.onnx.json` bundle ready for [TTSBard](https://github.com/ttsbard/TTSBard), Piper CLI, or `sherpa-onnx`.
+
+[Environment setup](docs/en/environment-setup.md) · [Dataset & voice profiles](docs/en/dataset-preparation.md) · [Export & sound tuning](docs/en/export-and-tuning.md) · [All docs](docs/en/README.md)
+
+### Before you start
+
+- **OS & Python:** Windows 10/11 or Linux/WSL, **Python 3.11 or 3.12**. You never need to activate virtual environments manually — every script in `scripts/` automatically runs inside the configured `.venv` or `.venv-generator`.
+- **C/C++ compiler:** required once during setup to compile Piper's `monotonic_align` extension:
+  - **Windows:** *Visual Studio Build Tools* with **Desktop development with C++**.
+  - **Linux / WSL:** `sudo apt-get install python3-venv build-essential`.
+- **GPU & disk space:** an NVIDIA GPU with CUDA is strongly recommended (~6 GB of disk space for the base Piper checkpoint and VoxCPM2 weights). If `pip` installs a CPU-only PyTorch build, install a CUDA build matching your driver — see [Environment setup](docs/en/environment-setup.md#gpu-and-cuda).
+- **FFmpeg (optional):** only needed if you convert `.mp3` / `.m4a` reference clips with `02_convert_reference.py`. Ready `.wav` clips do not require FFmpeg.
+- **Language note:** the pinned base checkpoint (`ru_RU-irina-medium`) and bundled 351-sentence corpus in `resources/corpora/ru/` target **Russian (`ru`)**. CLI status messages are currently printed in Russian; all flags support `--help`.
+
+### Quick start: train your own voice in 5 steps
+
+Run all commands from the repository root in PowerShell or Bash.
+
+#### 1. Set up environments and download models
 
 ```powershell
-Copy-Item .env.example .env
+Copy-Item .env.example .env          # Linux/macOS: cp .env.example .env
 python scripts/00_setup.py --profile train
+python scripts/00_setup.py --profile generator
 python scripts/01_doctor.py --stage train
-```
-
-В Bash первая команда: `cp .env.example .env`. Setup создаёт `.venv/` и устанавливает зависимости. Для сборки Piper `monotonic_align` нужен C/C++ компилятор: Linux `build-essential`, Windows Visual Studio Build Tools с компонентом C++. Подробнее: [установка](docs/environment_setup.md).
-
-Если окружения и веса уже есть, сначала укажите их в `.env`:
-
-```dotenv
-VENV_PATH=E:/ModelHub/envs/piper-py311
-GENERATOR_VENV_PATH=E:/ModelHub/envs/voxcpm2-py312
-PIPER_BASE_CHECKPOINT=E:/my-models/base.ckpt
-PIPER_BASE_CONFIG=E:/my-models/config.json
-GENERATOR_MODEL_PATH=E:/my-models/VoxCPM2
-```
-
-Можно задать любой каталог venv; если он отсутствует, setup развернёт его там. Существующее окружение проверяется и переиспользуется; установка/обновление пакетов в нём выполняется только явным `--install`. По умолчанию используются `.venv/` и отдельное `.venv-generator/`. Python, Piper и TensorBoard запускаются из выбранного окружения. Полный [контракт `.env` и путей](docs/pipeline_configuration.md).
-
-Если пути к моделям пустые, загрузите закреплённые версии рядом с репозиторием:
-
-```powershell
 python scripts/02_download_models.py --for train
+python scripts/02_download_models.py --for generate
 ```
 
-Они попадут в `models/piper/ru_RU-irina-medium/`. Источники, версии, размеры и SHA256 находятся в `configs/models.lock.json`. Явно заданный отсутствующий путь считается ошибкой. `OFFLINE=true` запрещает загрузки. Генератор для готового датасета не нужен.
+#### 2. Add your reference audio and transcript
 
-Варианты Irina и свежие русские базы разобраны в [исследовании checkpoints](docs/checkpoint_research.md). `.ckpt` нужен для обучения, ONNX — для синтеза; это разные артефакты. Источник второго тренировочного варианта Irina уточняется, поэтому пока в загрузчике закреплён один подтверждённый `.ckpt`.
-
-## 2. Сначала проверить на готовом датасете
-
-```powershell
-python scripts/03_prepare_dataset.py --source default
-python scripts/04_validate_dataset.py --dataset default-ru-v1
-python scripts/05_train.py --dataset default-ru-v1 --experiment smoke
-```
-
-`smoke` — несколько шагов для проверки всего процесса, а не качественная обученная модель. Для обычного обучения:
-
-```powershell
-python scripts/05_train.py --dataset default-ru-v1 --experiment default
-```
-
-В терминале появятся **точный путь RUN**, команда продолжения и **URL TensorBoard**. Например:
+Put a clean `10–30 s` single-speaker recording (no background music, noise, or echo) and its **exact** UTF-8 text transcript into `voices/my_voice/references/`:
 
 ```text
-runs/marina/default/20261201T120000Z-a1b2c3d4/
-```
-
-Датасет копируется из `resources/default-ru-v1/`; оригинал сохраняется. Проверка пишет статистику и сохранённые train/val/test ID. Логи, метрики, контрольное аудио и checkpoints находятся внутри выбранного run. Настройки: `configs/experiments/default.yaml`; для изменения эксперимента скопируйте этот файл под новым именем. Параметры `--batch-size`, `--max-steps`, `--max-epochs`, `--device` переопределяют соответствующие значения.
-
-## 3. Продолжить обучение
-
-Подставьте путь, напечатанный вашим запуском:
-
-```powershell
-python scripts/06_resume.py --run runs/marina/default/MY_RUN --checkpoint last
-```
-
-Восстанавливаются веса, оптимизаторы, scheduler и счётчики trainer. `last` выбирается только среди целых checkpoints этого run, с проверкой SHA256. При изменении данных, разделения или сохранённого конфига продолжение блокируется. Новый fine-tune от базовых весов начинается отдельным `05_train.py` со счётчиками с нуля.
-
-Чтобы продлить завершённый smoke-прогон, задайте **общий новый предел**, например `--max-steps 8`. Для выбора конкретного файла: `--checkpoint checkpoints/periodic/step-000000004.ckpt`. Имена фактических файлов смотрите в каталоге run.
-
-TensorBoard остаётся доступен после завершения обучения. Его можно остановить:
-
-```powershell
-python scripts/06_resume.py --run runs/marina/default/MY_RUN --stop-dashboard
-```
-
-Подробности: [обучение](docs/training.md), [восстановление](docs/resume.md).
-
-## 4. Экспортировать и послушать
-
-```powershell
-python scripts/07_export.py --run runs/marina/default/MY_RUN --checkpoint best --format onnx
-python scripts/08_synthesize.py --export exports/marina/MY_EXPORT --text "Привет, проверяем обученный голос."
-```
-
-Путь экспорта печатается в терминале. Если validation ещё не сохранила `best`, укажите `--checkpoint last`. Экспорт проверяет ONNX, загружает модель через runtime и сохраняет контрольные WAV. Публикация в конечную папку происходит после успешных проверок. Каждый экспорт имеет собственный каталог и manifest; прежний результат не перезаписывается.
-
-Дополнительный пакет sherpa-onnx:
-
-```powershell
-python scripts/07_export.py --run runs/marina/default/MY_RUN --checkpoint best --format sherpa
-```
-
-Файлы и ограничения runtime описаны в [инструкции экспорта](docs/export.md).
-
-## 5. Подготовить свой голос
-
-**Для уже настроенного my_voice — одна команда по полному дефолтному корпусу из 351 фразы:**
-
-```powershell
-python scripts/03_prepare_dataset.py --source generate --voice my_voice
-```
-
-Выходная папка выбирается автоматически: `datasets/my_voice-ru-v1/`. Указывать `--dataset` необязательно; этот аргумент нужен только для другого имени результата. Повтор той же команды продолжает незавершённую генерацию с теми же входами.
-
-Создайте `voices/alice/voice.yaml` по примеру `configs/voices/example.yaml`. Положите референсы и точные тексты записей:
-
-```text
-voices/alice/
+voices/my_voice/
 ├── voice.yaml
 └── references/
     ├── ref_01.wav
-    ├── ref_01.txt
-    ├── ref_02.wav
-    └── ref_02.txt
+    └── ref_01.txt
 ```
 
-В профиле укажите `voice_id: alice`. Несколько референсов в одном профиле должны принадлежать одному голосу. `first` использует первый референс, `round_robin` чередует их между фразами. Разные люди — разные профили, например `alice` и `bob`.
-
-Если исходник MP3, сначала конвертируйте отдельным скриптом:
+If your clip is an MP3 file, convert it to mono WAV first:
 
 ```powershell
-python scripts/02_convert_reference.py --input voices/my_voice/references/my_voice.mp3
+python scripts/02_convert_reference.py --input voices/my_voice/references/sample.mp3 --output voices/my_voice/references/ref_01.wav
 ```
 
-Путь к FFmpeg задаётся в `.env`: `FFMPEG_PATH=C:/tools/ffmpeg/bin/ffmpeg.exe`. Если пусто, скрипт ищет его в `PATH`. Рядом появится WAV mono PCM16 24 кГц; MP3 сохранится. Для замены существующего WAV нужен `--force`, другой путь задаётся через `--output`. Скрипт использует стандартную библиотеку Python и не требует venv. WAV и соответствующий TXT укажите в `voice.yaml`; профиль автоматически не меняется. Для уже готового WAV или обучения на готовом датасете FFmpeg этому pipeline не требуется.
+#### 3. Generate and validate the dataset
 
 ```powershell
+python scripts/03_prepare_dataset.py --voice my_voice
+python scripts/04_validate_dataset.py --dataset my_voice-ru-v1
+```
+
+This synthesizes 351 Russian phrases into `datasets/my_voice-ru-v1/` and locks train/val/test splits. If interrupted, re-running `03_prepare_dataset.py --voice my_voice` resumes from the remaining phrases. Listen to a few files in `datasets/my_voice-ru-v1/wavs/` before training.
+
+#### 4. Train with TensorBoard
+
+```powershell
+python scripts/05_train.py --voice my_voice --dataset my_voice-ru-v1 --experiment default
+```
+
+The terminal prints your **exact `RUN` path**, the **TensorBoard URL** (e.g. `http://127.0.0.1:6006`), and the exact resume command. To pause with `Ctrl+C` and continue later:
+
+```powershell
+python scripts/06_resume.py --run runs/my_voice/default/MY_RUN --checkpoint last
+```
+
+#### 5. Export to `.onnx` and test your voice
+
+```powershell
+python scripts/07_export.py --run runs/my_voice/default/MY_RUN --checkpoint best --format onnx
+python scripts/08_synthesize.py --export exports/my_voice/MY_EXPORT --text "Привет, проверяем обученный голос."
+```
+
+Your ready-to-use `model.onnx` and `model.onnx.json` (plus sample WAVs in `samples/`) are saved in `exports/my_voice/MY_EXPORT/`. Copy both files together into TTSBard or Piper. If the voice speaks too fast or too slow, adjust `"length_scale"` in `model.onnx.json` — no retraining needed ([tuning guide](docs/en/export-and-tuning.md#tuning-speech-speed-and-expressiveness-onnxjson)).
+
+### Useful workflows
+
+| Task | How to run |
+| --- | --- |
+| **Quick pipeline smoke test** | Set `"corpus": "resources/corpora/ru/demo.txt"` (20 phrases) for a new test dataset and run `05_train.py ... --experiment smoke` (verifies setup in seconds; not a full voice model). When exporting a short smoke run without `best`, pass `--checkpoint last`. |
+| **Import an existing WAV dataset** | `python scripts/03_prepare_dataset.py --source import --input E:/my-dataset --voice my_voice --dataset my_voice-import-v1` (then run `04_validate_dataset.py`; VoxCPM2 is not needed). |
+| **Export for `sherpa-onnx` (1.x)** | `python scripts/07_export.py --run runs/my_voice/default/MY_RUN --checkpoint best --format sherpa` |
+| **Train multiple voices in sequence** | `python scripts/09_batch.py --voices alice,bob --experiment default --jobs 1` |
+| **Check total time spent on a voice** | `python scripts/10_voice_report.py --voice my_voice` (or `--all`) |
+| **Stop background TensorBoard** | `python scripts/06_resume.py --run runs/my_voice/default/MY_RUN --stop-dashboard` |
+| **Store models/venvs on another drive** | Edit `VENV_PATH`, `GENERATOR_VENV_PATH`, `MODELS_DIR`, `DATASETS_DIR`, `RUNS_DIR`, or `PIPER_BASE_CHECKPOINT` in `.env` — see [Pipeline configuration](docs/en/pipeline-configuration.md). |
+
+### Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `scripts/` | Numbered CLI entry points (`00_setup.py` … `10_voice_report.py`), each with `--help` |
+| `src/piper_train_pipeline/` | Pipeline implementation, bootstrapper, validator, trainer, and exporter |
+| `configs/` | Experiment presets (`default.yaml`, `smoke.yaml`), voice example, and `models.lock.json` |
+| `voices/` | Voice profile template (`voices/my_voice/`); personal audio and extra voices are gitignored |
+| `resources/corpora/ru/` | Shared Russian text corpora (`train.txt`, `demo.txt`, `eval.txt`) |
+| `datasets/`, `runs/`, `exports/` | Generated datasets, training checkpoints/logs, and verified ONNX exports (gitignored) |
+| `docs/` | Bilingual user guides (`docs/en/`, `docs/ru/`) and research notes (`docs/research/`) |
+
+### Documentation
+
+- [Environment setup](docs/en/environment-setup.md) · [Pipeline `.env` configuration](docs/en/pipeline-configuration.md)
+- [Dataset preparation & voice profiles](docs/en/dataset-preparation.md)
+- [Training & TensorBoard](docs/en/training.md) · [Checkpoints & resuming](docs/en/resume.md)
+- [ONNX / sherpa-onnx export & sound tuning](docs/en/export-and-tuning.md)
+- [Voice time tracking](docs/en/time-tracking.md) · [Documentation map](docs/README.md)
+- [Research notes](docs/research/README.md) remain in Russian.
+
+### License and ethics
+
+This project is distributed under [GPL-3.0-only](LICENSE) (upstream Piper 1.6.0 is `GPL-3.0-or-later`). Downloaded third-party models and weights (such as VoxCPM2 and base Piper checkpoints) are governed by their respective upstream licenses. Always obtain explicit consent before cloning another person's voice.
+
+---
+
+<a id="русский"></a>
+
+## Русский
+
+**Piper Voice Trainer** — локальный конвейер для обучения собственных голосовых моделей [Piper](https://github.com/OHF-Voice/piper1-gpl) (`.onnx`) по короткому образцу речи (`10–30 секунд`).
+
+Вместо ручной студийной записи получаса речи пайплайн локально генерирует чистый тренировочный датасет вашим тембром через [VoxCPM2](https://github.com/OpenBMB/VoxCPM), дообучает базовый чекпоинт Piper VITS с графиками в TensorBoard и экспортирует проверенную пару `.onnx` + `.onnx.json` для [TTSBard](https://github.com/ttsbard/TTSBard), Piper CLI или `sherpa-onnx`.
+
+[Установка окружения](docs/ru/environment-setup.md) · [Профили голосов и датасеты](docs/ru/dataset-preparation.md) · [Экспорт и настройка темпа](docs/ru/export-and-tuning.md) · [Все инструкции](docs/ru/README.md)
+
+### Перед началом
+
+- **ОС и Python:** Windows 10/11 или Linux/WSL, **Python 3.11 или 3.12**. Активировать виртуальные окружения вручную не нужно: все скрипты в `scripts/` сами запускаются через настроенный `.venv` или `.venv-generator`.
+- **Компилятор C/C++:** нужен один раз при установке для сборки расширения `monotonic_align` в Piper:
+  - **Windows:** *Visual Studio Build Tools* с компонентом **Desktop development with C++** (Разработка классических приложений на C++).
+  - **Linux / WSL:** `sudo apt-get install python3-venv build-essential`.
+- **Видеокарта и место на диске:** рекомендуется видеокарта NVIDIA с поддержкой CUDA и около ~6 ГБ свободного места под базовый чекпоинт Piper и веса VoxCPM2. Если установилась CPU-версия PyTorch, поставьте сборку под вашу версию CUDA — см. [установку окружения](docs/ru/environment-setup.md#видеокарта-и-cuda).
+- **FFmpeg (необязательно):** нужен только если исходный образец записан в `.mp3` / `.m4a` и вы конвертируете его через `02_convert_reference.py`. Для готовых `.wav` FFmpeg не требуется.
+- **Язык обучения:** закреплённый базовый чекпоинт (`ru_RU-irina-medium`) и встроенный корпус на 351 фразу в `resources/corpora/ru/` рассчитаны на **русский язык (`ru`)**. Двуязычный режим RU+EN пока вынесен в [план исследований](docs/research/bilingual-training.md).
+
+### Быстрый старт: свой голос за 5 шагов
+
+Все команды выполняются из корня репозитория в PowerShell или Bash.
+
+#### 1. Разверните окружения и скачайте модели
+
+```powershell
+Copy-Item .env.example .env          # В Linux/macOS: cp .env.example .env
+python scripts/00_setup.py --profile train
 python scripts/00_setup.py --profile generator
+python scripts/01_doctor.py --stage train
+python scripts/02_download_models.py --for train
 python scripts/02_download_models.py --for generate
-python scripts/03_prepare_dataset.py --source generate --voice alice --dataset alice-ru-v1
-python scripts/04_validate_dataset.py --dataset alice-ru-v1
-python scripts/05_train.py --voice alice --dataset alice-ru-v1 --experiment default
 ```
 
-Корпус задаётся в профиле. Корпус по умолчанию содержит 351 уникальную фразу из стартового набора. Короткий пример из 20 фраз сохранён отдельно в `resources/texts/demo.txt`. Для серьёзного обучения корпус можно дополнительно расширить. Повтор генерации продолжает недостающие записи; изменение референсов или настроек требует нового dataset ID. [Подготовка данных](docs/dataset_preparation.md).
+#### 2. Положите образец голоса и точную расшифровку
 
-### Как выбрать нужный голос при генерации
+Поместите чистую запись одного диктора (`10–30 сек` без музыки, шума и эха) и её **точную** расшифровку в кодировке UTF-8 в папку `voices/my_voice/references/`:
 
-Общий русский корпус: `resources/corpora/ru/train.txt` (351 фраза), контрольные тексты — `resources/corpora/ru/eval.txt`. Он подходит для разных голосов; новый пример профиля уже ссылается на него. Старый путь `resources/texts/train.txt` сохранён для текущих запусков. Подробнее: [корпуса](resources/corpora/README.md).
+```text
+voices/my_voice/
+├── voice.yaml
+└── references/
+    ├── ref_01.wav
+    └── ref_01.txt
+```
 
-RU+EN в одной модели требует обработки языка каждой строки при обучении и синтезе. Сейчас обучение использует один `espeak_voice: ru`; двуязычный режим ещё не реализован. [План RU+EN](docs/bilingual_training.md).
-
-Передайте `--voice` с именем папки внутри `voices/` (либо настроенного `VOICES_DIR`). Например, для подготовленного профиля `my_voice`:
+Если исходная запись в MP3, сначала конвертируйте её в mono WAV:
 
 ```powershell
-python scripts/03_prepare_dataset.py --source generate --voice my_voice --dataset my_voice-ru-v1
+python scripts/02_convert_reference.py --input voices/my_voice/references/sample.mp3 --output voices/my_voice/references/ref_01.wav
 ```
 
-| Аргумент | Что выбирает |
+#### 3. Сгенерируйте и проверьте датасет
+
+```powershell
+python scripts/03_prepare_dataset.py --voice my_voice
+python scripts/04_validate_dataset.py --dataset my_voice-ru-v1
+```
+
+В `datasets/my_voice-ru-v1/` появятся 351 озвученная фраза и фиксированное разбиение `train/val/test`. Если прервать генерацию, повторный запуск `03_prepare_dataset.py --voice my_voice` продолжит синтез с оставшихся фраз. Перед стартом тренировки выборочно послушайте несколько файлов в `datasets/my_voice-ru-v1/wavs/`.
+
+#### 4. Запустите обучение с TensorBoard
+
+```powershell
+python scripts/05_train.py --voice my_voice --dataset my_voice-ru-v1 --experiment default
+```
+
+В терминале появятся **точный путь `RUN`**, адрес **TensorBoard** (например, `http://127.0.0.1:6006`) и готовая команда для продолжения. Остановить обучение можно через `Ctrl+C`, а продолжить с последнего целого сохранения — командой:
+
+```powershell
+python scripts/06_resume.py --run runs/my_voice/default/MY_RUN --checkpoint last
+```
+
+#### 5. Экспортируйте в `.onnx` и послушайте результат
+
+```powershell
+python scripts/07_export.py --run runs/my_voice/default/MY_RUN --checkpoint best --format onnx
+python scripts/08_synthesize.py --export exports/my_voice/MY_EXPORT --text "Привет, проверяем обученный голос."
+```
+
+Готовые файлы `model.onnx` и `model.onnx.json` (а также контрольные записи в `samples/`) появятся в `exports/my_voice/MY_EXPORT/`. Переносите оба файла вместе в TTSBard или Piper. Если голос звучит слишком быстро или медленно, подстройте `"length_scale"` прямо в `model.onnx.json` без переобучения — см. [инструкцию по настройке звучания](docs/ru/export-and-tuning.md#тонкая-настройка-голоса-после-экспорта-onnxjson).
+
+### Частые сценарии
+
+| Задача | Как запустить |
 | --- | --- |
-| `--source generate` | Генерацию записей по референсу |
-| `--voice my_voice` | Профиль `voices/my_voice/voice.yaml` |
-| `--dataset my_voice-ru-v1` | Выходной каталог `datasets/my_voice-ru-v1/` |
+| **Быстрая техническая проверка** | Укажите `"corpus": "resources/corpora/ru/demo.txt"` (20 фраз) для тестового датасета и запустите `05_train.py ... --experiment smoke` (несколько шагов для проверки цепочки, не готовый голос). При экспорте короткого прогона без `best` передайте `--checkpoint last`. |
+| **Импорт готового WAV-датасета** | `python scripts/03_prepare_dataset.py --source import --input E:/my-dataset --voice my_voice --dataset my_voice-import-v1` (затем `04_validate_dataset.py`; генератор VoxCPM2 не нужен). |
+| **Пакет для `sherpa-onnx` (1.x)** | `python scripts/07_export.py --run runs/my_voice/default/MY_RUN --checkpoint best --format sherpa` |
+| **Обучение нескольких голосов подряд** | `python scripts/09_batch.py --voices alice,bob --experiment default --jobs 1` |
+| **Отчёт о затраченном времени** | `python scripts/10_voice_report.py --voice my_voice` (или `--all`) |
+| **Остановка фонового TensorBoard** | `python scripts/06_resume.py --run runs/my_voice/default/MY_RUN --stop-dashboard` |
+| **Вынос моделей и `venv` на другой диск** | Укажите `VENV_PATH`, `GENERATOR_VENV_PATH`, `MODELS_DIR`, `DATASETS_DIR`, `RUNS_DIR` или `PIPER_BASE_CHECKPOINT` в `.env` — см. [конфигурацию пайплайна](docs/ru/pipeline-configuration.md). |
 
-Конкретные WAV и TXT берутся из списка `references` выбранного профиля; пути в этом списке считаются от каталога голоса. Поле `voice_id` должно соответствовать этому голосу. Имя MP3/WAV в `--voice` передавать не нужно. Стратегия `first` использует первый референс, `round_robin` чередует несколько референсов одного человека между фразами. Автоматического выбора лучшей записи нет.
+### Структура репозитория
 
-Ручная активация venv для `scripts/` не требуется: генерация сама запускается Python из `GENERATOR_VENV_PATH` в `.env`, обучение и экспорт — из `VENV_PATH`. Команды выше запускаются из корня репозитория.
-
-Готовый внешний набор `metadata.csv` + `wavs/` можно импортировать:
-
-```powershell
-python scripts/03_prepare_dataset.py --source import --input E:/my-dataset --voice alice --dataset alice-import-v1
-python scripts/04_validate_dataset.py --dataset alice-import-v1
-```
-
-Несколько голосов последовательно на одной GPU:
-
-```powershell
-python scripts/09_batch.py --voices alice,bob --experiment default --jobs 1
-```
-
-## Структура
-
-Время новых запусков автоматически записывается по голосу. Чтобы узнать суммарные затраты на генерацию, обучение с продолжениями и экспорт:
-
-```powershell
-python scripts/10_voice_report.py --voice my_voice
-```
-
-`--all` показывает все записанные голоса, `--format json` выдаёт данные для анализа. Паузы между запусками в активное время не входят. Для уже работающего до обновления процесса точное время задним числом не появится. Подробности и расположение логов — [учёт времени](docs/time_tracking.md).
-
-| Каталог | Содержимое |
+| Путь | Назначение |
 | --- | --- |
-| `scripts/` | Нумерованные точки входа, у каждой есть `--help` |
-| `src/piper_train_pipeline/` | Общие настройки и реализация стадий |
-| `.venv/`, `.venv-generator/` | Локальные окружения либо внешние пути из `.env` |
-| `configs/` | Профили голосов, эксперименты, реестр моделей |
-| `voices/` | Профили и личные референсы |
-| `resources/` | Готовый стартовый датасет и корпуса текстов |
-| `datasets/` | Подготовленные версии данных, QC и splits |
-| `models/`, `cache/` | Скачанные веса и промежуточные данные |
-| `runs/<voice>/<experiment>/<run>/` | Конфиг, состояние, логи и checkpoints |
-| `exports/<voice>/<export>/` | Проверенные модели и контрольное аудио |
-| `docs/` | Подробные инструкции |
-| `.work/roadmaps/` | Утверждённый план и статус реализации |
+| `scripts/` | Нумерованные скрипты запуска (`00_setup.py` … `10_voice_report.py`), у каждого есть `--help` |
+| `src/piper_train_pipeline/` | Реализация стадий подготовки, валидации, обучения и экспорта |
+| `configs/` | Пресеты экспериментов (`default.yaml`, `smoke.yaml`), пример профиля и `models.lock.json` |
+| `voices/` | Шаблон профиля (`voices/my_voice/`); личные референсы и другие голоса исключены из Git |
+| `resources/corpora/ru/` | Общие русские текстовые корпуса (`train.txt`, `demo.txt`, `eval.txt`) |
+| `datasets/`, `runs/`, `exports/` | Сгенерированные датасеты, запуски обучения и проверенные ONNX-модели (вне Git) |
+| `docs/` | Двуязычные руководства (`docs/en/`, `docs/ru/`) и исследовательские заметки (`docs/research/`) |
 
-`.env`, личные референсы, окружения и результаты исключены из Git. Старые `remote_setup/`, `docs/run_train*`, `start_tts.sh` и конвертер в `sherpa/` оставлены для совместимости; основной процесс использует `scripts/`.
+### Документация
 
-## Проверки и источники
+- [Установка окружения и моделей](docs/ru/environment-setup.md) · [Конфигурация `.env` и путей](docs/ru/pipeline-configuration.md)
+- [Подготовка датасетов и профилей голоса](docs/ru/dataset-preparation.md)
+- [Обучение и TensorBoard](docs/ru/training.md) · [Чекпоинты и продолжение обучения](docs/ru/resume.md)
+- [Экспорт в ONNX / sherpa-onnx и подстройка звучания](docs/ru/export-and-tuning.md)
+- [Учёт времени создания голоса](docs/ru/time-tracking.md) · [Карта документации](docs/README.md)
+- [Исследования и планы развития](docs/research/README.md)
 
-```powershell
-python -m pip install -r requirements/dev.txt
-python -m pytest tests -q
-python scripts/05_train.py --dataset default-ru-v1 --experiment smoke --dry-run
-```
+### Лицензия и этика
 
-Версии и установка: [окружение](docs/environment_setup.md). Piper API сверяется с [официальной инструкцией](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/TRAINING.md); генератор — [VoxCPM](https://github.com/OpenBMB/VoxCPM).
-
-У Piper 1.6.0 лицензия GPL-3.0-or-later; условия моделей и данных учитываются отдельно. Происхождение стартового набора описано в [его README](resources/default-ru-v1/README.md). Публичная публикация данных или моделей этим локальным процессом не выполняется.
+Код проекта распространяется по лицензии [GPL-3.0-only](LICENSE) (у upstream Piper 1.6.0 — `GPL-3.0-or-later`). На загружаемые сторонние модели и веса (VoxCPM2, базовые чекпоинты Piper) действуют условия их авторов. При клонировании чужого голоса обязательно получайте явное согласие владельца голоса.

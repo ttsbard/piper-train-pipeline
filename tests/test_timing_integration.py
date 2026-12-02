@@ -96,7 +96,9 @@ class TimingIntegrationTests(unittest.TestCase):
         write_json(dataset / "manifest.json", {"voice_id": "alice"})
         run = self.root / "runs/alice/test/run-one"
         config = {"voice_id": "alice", "dataset_path": str(dataset), "dataset_fingerprint": "abc",
-                  "split_signature": "split", "parameters": {"max_steps": 20, "max_epochs": 10}}
+                  "split_signature": "split",
+                  "parameters": {"max_steps": 20, "max_epochs": 10, "num_workers": 0,
+                                 "checkpoint_every_steps": 100}}
         write_json(run / "resolved_config.yaml", config)
         write_json(run / "run.json", {"voice_id": "alice", "run_id": "run-one", "experiment_id": "test",
                                       "resolved_config_sha256": sha256(run / "resolved_config.yaml")})

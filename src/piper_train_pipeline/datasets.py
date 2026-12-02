@@ -78,7 +78,7 @@ STATUS_PARTIAL = "partial"       # generate: не все задуманные ф
 STATUS_PREPARED = "prepared"     # все файлы датасета на месте
 STATUS_READY = "ready"           # валидация пройдена
 
-DEFAULT_DATASET = "default-ru-v1"
+DEFAULT_DATASET = "my_voice-ru-v1"
 DEFAULT_SAMPLE_RATE = 22050
 DEFAULT_SEED = 42
 DEFAULT_VAL_RATIO = 0.1
@@ -455,9 +455,17 @@ def validate_voice_config(cfg: dict, voice_dir) -> tuple[list, str]:
 def load_corpus(corpus_value, root=None) -> tuple[list, list]:
     """Корпус фраз → ([(id, text)], warnings). «.csv» — id,text, иначе строка-фраза.
 
-    Относительный путь корпуса — от root (корня репозитория).
+    Относительный путь корпуса — от root (корня репозитория). Явно заданный
+    старый путь «resources/texts/...» без файла падает обратно к
+    «resources/corpora/ru/<имя файла>», если он там есть.
     """
-    corpus_path = _resolve_rel(Path(root) if root else Path.cwd(), corpus_value)
+    base = Path(root) if root else Path.cwd()
+    corpus_path = _resolve_rel(base, corpus_value)
+    if not corpus_path.is_file() and \
+            str(corpus_value).replace("\\", "/").startswith("resources/texts/"):
+        candidate = base / "resources" / "corpora" / "ru" / Path(corpus_value).name
+        if candidate.is_file():
+            corpus_path = candidate
     if not corpus_path.is_file():
         raise PipelineError(f"Не найден корпус: {corpus_path}")
     text = corpus_path.read_text(encoding="utf-8-sig")
@@ -905,12 +913,13 @@ def validate_dataset(path, sample_rate: int = DEFAULT_SAMPLE_RATE, seed: int = D
 
 @timed_cli("prepare")
 def main_prepare(argv=None) -> int:
-    """CLI подготовки датасета: --source default|import|generate (обязателен)."""
+    """CLI подготовки датасета: --source default|import|generate (можно опустить)."""
     parser = argparse.ArgumentParser(
         prog="03_prepare_dataset", description="Подготовка датасета: default | import | generate")
-    parser.add_argument("--source", required=True, choices=("default", "import", "generate"),
+    parser.add_argument("--source", default=None, choices=("default", "import", "generate"),
                         help="default — готовый датасет из configs/datasets/default.yaml; "
-                             "import — копия чужого датасета из --input; generate — синтез голосом --voice")
+                             "import — копия чужого датасета из --input; generate — синтез голосом --voice. "
+                             "Без --source: задан --voice → generate, задан --input → import.")
     parser.add_argument("--dataset", default=None,
                         help="выходной каталог; для generate по умолчанию <voice>-ru-v1, для готовых данных DEFAULT_DATASET")
     parser.add_argument("--voice", default=None, help="имя голоса (каталог в VOICES_DIR)")
@@ -919,8 +928,18 @@ def main_prepare(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         settings = Settings()
+        source = args.source
+        if source is None:
+            if args.voice:
+                source = "generate"
+            elif args.input:
+                source = "import"
+            else:
+                raise PipelineError(
+                    "Не указан --source: передайте --voice (генерация датасета голосом) "
+                    "или --input (импорт готового датасета), либо задайте --source явно.")
         dataset_name = args.dataset or settings.get("DEFAULT_DATASET", DEFAULT_DATASET)
-        if args.source == "default":
+        if source == "default":
             cfg_path = settings.root / "configs" / "datasets" / "default.yaml"
             if not cfg_path.is_file():
                 raise PipelineError(f"Не найден {cfg_path}")
@@ -930,12 +949,12 @@ def main_prepare(argv=None) -> int:
                 raise PipelineError(f"В {cfg_path} не задан source")
             dataset_name = args.dataset or cfg.get("dataset_id") or dataset_name
             dataset_dir = settings.dataset(dataset_name)
-            source = _resolve_rel(settings.root, source_value)
+            source_path = _resolve_rel(settings.root, source_value)
             voice_id = args.voice or cfg.get("voice_id")
-            print(f"Источник: {source}")
-            manifest = import_dataset(source, dataset_dir, dataset_id=dataset_name,
+            print(f"Источник: {source_path}")
+            manifest = import_dataset(source_path, dataset_dir, dataset_id=dataset_name,
                                       voice_id=voice_id, stage="default")
-        elif args.source == "import":
+        elif source == "import":
             if not args.input:
                 raise PipelineError("Для --source import требуется --input (каталог датасета или metadata-файл)")
             dataset_dir = settings.dataset(dataset_name)
