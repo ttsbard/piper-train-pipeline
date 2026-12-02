@@ -457,6 +457,101 @@ class BootstrapTest(TempRootTestCase):
                 bootstrap.main(["--venv", str(venv_dir), "--install"])
         self.assertIn("Установка зависимостей завершилась", str(ctx.exception))
 
+    def test_all_dry_run_copies_env_and_runs_both_profiles(self) -> None:
+        write_requirements(self.root)
+        (self.root / "requirements" / "train.txt").write_text("PyYAML==6.0\n", encoding="utf-8")
+        (self.root / "requirements" / "generator.txt").write_text("PyYAML==6.0\n", encoding="utf-8")
+        (self.root / "configs").mkdir(exist_ok=True)
+        (self.root / "configs" / "models.lock.json").write_text('{"schema_version":1,"models":{}}', encoding="utf-8")
+        (self.root / ".env.example").write_text("VENV_PATH=./.venv\nGENERATOR_VENV_PATH=./.venv-generator\n", encoding="utf-8")
+        with mock.patch("piper_train_pipeline.models.main", return_value=0) as fake_models:
+            code, out, _ = self.run_main(["--all", "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertIn(".env.example", out)
+        self.assertIn("Настройка окружения: train", out)
+        self.assertIn("Настройка окружения: generator", out)
+        fake_models.assert_called_once_with(["--for", "all", "--dry-run"])
+
+    def test_detect_windows_cuda_tag_parses_standard_and_umd_headers(self) -> None:
+        with mock.patch.object(bootstrap, "_find_nvidia_smi", return_value="nvidia-smi"):
+            with mock.patch.object(
+                bootstrap.subprocess,
+                "run",
+                return_value=completed(0, stdout="| NVIDIA-SMI 610.88 | CUDA UMD Version: 13.3 |"),
+            ):
+                self.assertEqual(bootstrap._detect_windows_cuda_tag(), "cu128")
+            with mock.patch.object(
+                bootstrap.subprocess,
+                "run",
+                return_value=completed(0, stdout="| NVIDIA-SMI 560.94 | CUDA Version: 12.6 |"),
+            ):
+                self.assertEqual(bootstrap._detect_windows_cuda_tag(), "cu126")
+            with mock.patch.object(
+                bootstrap.subprocess,
+                "run",
+                return_value=completed(0, stdout="| NVIDIA-SMI 525.60 | CUDA Version: 12.0 |"),
+            ), contextlib.redirect_stderr(io.StringIO()):
+                self.assertIsNone(bootstrap._detect_windows_cuda_tag())
+        with mock.patch.object(bootstrap, "_find_nvidia_smi", return_value=None):
+            self.assertIsNone(bootstrap._detect_windows_cuda_tag())
+
+    def test_windows_auto_cuda_plans_pytorch_index_for_torch_and_torchaudio(self) -> None:
+        (self.root / "requirements").mkdir(exist_ok=True)
+        (self.root / "requirements" / "generator.txt").write_text(
+            "torch==2.11.0\ntorchaudio==2.11.0\nsoundfile==0.14.0\n",
+            encoding="utf-8",
+        )
+        with mock.patch.object(bootstrap.os, "name", "nt"), mock.patch.object(
+            bootstrap, "_detect_windows_cuda_tag", return_value="cu128"
+        ):
+            code, out, _ = self.run_main(["--profile", "generator", "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertIn("https://download.pytorch.org/whl/cu128", out)
+        self.assertIn("torch==2.11.0+cu128", out)
+        self.assertIn("torchaudio==2.11.0+cu128", out)
+
+    def test_cuda_cpu_flag_skips_windows_gpu_probe(self) -> None:
+        (self.root / "requirements").mkdir(exist_ok=True)
+        (self.root / "requirements" / "train.txt").write_text("torch==2.11.0\n", encoding="utf-8")
+        with mock.patch.object(bootstrap, "_detect_windows_cuda_tag") as probe:
+            code, out, _ = self.run_main(["--profile", "train", "--cuda", "cpu", "--dry-run"])
+        self.assertEqual(code, 0)
+        probe.assert_not_called()
+        self.assertIn("https://download.pytorch.org/whl/cpu", out)
+        self.assertIn("torch==2.11.0+cpu", out)
+
+    def test_compatibility_flags_cpu_torch_when_cuda_expected(self) -> None:
+        reqs = self.root / "requirements" / "train.txt"
+        reqs.parent.mkdir(parents=True, exist_ok=True)
+        reqs.write_text("torch==2.11.0\n", encoding="utf-8")
+        fake_probe = json.dumps(
+            {
+                "python": [3, 11],
+                "versions": {"torch": "2.11.0"},
+                "torch_cuda": None,
+                "torch_ver_full": "2.11.0+cpu",
+            }
+        )
+        with mock.patch.object(bootstrap.subprocess, "run", return_value=completed(0, stdout=fake_probe)):
+            problems = bootstrap._compatibility(Path("fake-py"), reqs, "train", torch_backend="cu128")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("CPU-сборка", problems[0])
+        self.assertIn("cu128", problems[0])
+
+        cuda_probe = json.dumps(
+            {
+                "python": [3, 11],
+                "versions": {"torch": "2.11.0+cu128"},
+                "torch_cuda": "12.8",
+                "torch_ver_full": "2.11.0+cu128",
+            }
+        )
+        with mock.patch.object(bootstrap.subprocess, "run", return_value=completed(0, stdout=cuda_probe)):
+            self.assertEqual(
+                bootstrap._compatibility(Path("fake-py"), reqs, "train", torch_backend="cu128"),
+                [],
+            )
+
 
 class DoctorTest(TempRootTestCase):
     def setUp(self) -> None:
@@ -625,6 +720,8 @@ class EntryTest(TempRootTestCase):
     def test_generator_python_only_for_source_generate(self) -> None:
         self.assertTrue(_entry._wants_generator("03", ["--source", "generate"]))
         self.assertTrue(_entry._wants_generator("03", ["--source=generate"]))
+        self.assertTrue(_entry._wants_generator("03", ["--voice", "my_voice"]))
+        self.assertFalse(_entry._wants_generator("03", ["--input", "data"]))
         self.assertFalse(_entry._wants_generator("03", ["--source", "default"]))
         self.assertFalse(_entry._wants_generator("03", []))
         self.assertFalse(_entry._wants_generator("05", ["--source", "generate"]))

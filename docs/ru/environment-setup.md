@@ -39,9 +39,10 @@ python scripts/01_doctor.py --stage generate
 ## Видеокарта и CUDA
 
 Видеокарта NVIDIA существенно ускоряет и генерацию VoxCPM2, и обучение Piper:
-- `01_doctor.py` проверяет `torch.cuda.is_available()` и выводит название GPU.
+- На Windows `00_setup.py` автоматически проверяет драйвер через `nvidia-smi` (`--cuda auto` / `TORCH_CUDA=auto`) и ставит подходящую CUDA-сборку PyTorch (`cu128` или `cu126`) из `download.pytorch.org/whl/` в `.venv` и `.venv-generator`.
+- При необходимости сборку можно задать явно флагом `--cuda cu128` / `--cuda cu126` / `--cuda cpu` (или переменной `TORCH_CUDA=...` в `.env`). Если ранее в окружении стояла `+cpu` сборка, `python scripts/00_setup.py --profile train --install` (или `--all`) обновит её до CUDA.
+- `01_doctor.py` проверяет `torch.cuda.is_available()` для стадий `train` и `generate` и выводит название GPU.
 - `TRAIN_DEVICE=auto` (по умолчанию) выбирает доступную CUDA либо CPU; `--device cpu` удобен для быстрой отладки.
-- Если установилась CPU-сборка PyTorch, поставьте в `.venv` (и `.venv-generator`, если используете генерацию) сборку под вашу версию CUDA по [официальной инструкции PyTorch](https://pytorch.org/get-started/locally/) и повторно запустите `01_doctor.py`.
 - Windows и WSL требуют отдельных каталогов виртуальных окружений; при этом веса моделей и датасеты на диске могут быть общими.
 
 ## Скачивание моделей и офлайн-режим

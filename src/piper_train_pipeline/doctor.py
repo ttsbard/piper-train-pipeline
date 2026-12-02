@@ -148,7 +148,7 @@ def _check_imports(python: Path, stage: str) -> "tuple[list, list]":
     return missing, []
 
 
-def _report_gpu(python: Path) -> None:
+def _report_gpu(python: Path, stage: str = "train") -> None:
     ok, output = _run_check(python, ["-c", _TORCH_GPU_CODE])
     info = _last_json(output) if ok else None
     if not isinstance(info, dict):
@@ -160,7 +160,15 @@ def _report_gpu(python: Path) -> None:
             f"{info.get('device_count')}, torch {info.get('torch')}"
         )
     else:
-        print(f"[—] CUDA недоступна (torch {info.get('torch')}) — обучение пойдёт на CPU.")
+        torch_ver = str(info.get("torch") or "")
+        action = "генерация" if stage == "generate" else "обучение"
+        print(f"[—] CUDA недоступна (torch {torch_ver}) — {action} пойдёт на CPU.")
+        if "+cpu" in torch_ver:
+            profile = PROFILE_FOR_STAGE.get(stage, "train")
+            print(
+                f"    Если в системе есть карта NVIDIA, обновите PyTorch с CUDA: "
+                f"python scripts/00_setup.py --profile {profile} --install"
+            )
 
 
 def _report_paths(settings: Settings) -> None:
@@ -212,8 +220,8 @@ def main(argv: Optional[list] = None) -> int:
             exit_code = max(exit_code, EXIT_NO_INTERPRETER)
         elif missing:
             exit_code = max(exit_code, EXIT_MISSING_IMPORTS)
-        if stage == "train" and "torch" not in missing:
-            _report_gpu(python)
+        if stage in ("train", "generate") and "torch" not in missing:
+            _report_gpu(python, stage)
 
     _report_paths(settings)
 

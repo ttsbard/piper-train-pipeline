@@ -22,7 +22,7 @@ Each call to `05_train.py` starts a fresh fine-tune from the base Piper `.ckpt` 
 runs/<voice>/<experiment>/<run_id>/
 ```
 
-Inside the run directory you will find `resolved_config.yaml`, `run.json`, the generated Piper `config.json` and phoneme map, logs, and `checkpoints/`. To resume an existing run instead of starting over from the base model, use `06_resume.py`.
+Inside the run directory you will find `resolved_config.yaml`, `run.json`, the generated Piper `config.json` and phoneme map, logs, and `checkpoints/`. To resume an existing run instead of starting over from the base model, use `06_resume.py`. Each saved `.ckpt` file is ~0.8–1.0 GB, so a full `default` run typically uses **~6–13 GB** of disk space in `runs/` (while the generated dataset in `datasets/` is ~65 MB and the final `.onnx` export in `exports/` is ~65–150 MB).
 
 ## Experiment configuration and CLI overrides
 

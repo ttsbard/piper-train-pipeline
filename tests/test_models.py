@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from piper_train_pipeline.models import ensure_model, piper_paths
+from piper_train_pipeline.models import ensure_model, piper_paths, resolve_piper_base_key
 from piper_train_pipeline.settings import Settings
 from piper_train_pipeline.common import PipelineError, sha256, write_json
 
@@ -39,6 +39,14 @@ class ModelTests(unittest.TestCase):
     def test_explicit_pair_must_exist(self):
         with patch.dict("os.environ", {"PIPER_BASE_CHECKPOINT": "missing.ckpt", "PIPER_BASE_CONFIG": "missing.json"}):
             with self.assertRaises(PipelineError): piper_paths(Settings(root=self.root))
+
+    def test_resolve_piper_base_key(self):
+        self.assertEqual(resolve_piper_base_key(None), "piper-base")
+        self.assertEqual(resolve_piper_base_key("irina"), "piper-base")
+        self.assertEqual(resolve_piper_base_key("ruslan"), "piper-base-ruslan")
+        self.assertEqual(resolve_piper_base_key("dmitri"), "piper-base-dmitri")
+        with self.assertRaises(PipelineError):
+            resolve_piper_base_key("unknown")
 
 
 if __name__ == "__main__": unittest.main()

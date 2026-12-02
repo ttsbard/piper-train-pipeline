@@ -94,9 +94,13 @@ def _arg_value(argv: list, flag: str):
 
 
 def _wants_generator(stage: str, argv: list) -> bool:
-    """Окружение генератора — только подготовка датасета с ``--source generate``."""
+    """Окружение генератора — подготовка датасета с ``--source generate`` или с ``--voice`` без ``--source``/``--input``."""
+    if stage != "03":
+        return False
     source = (_arg_value(argv, "--source") or "").strip().lower()
-    return stage == "03" and source == "generate"
+    if source:
+        return source == "generate"
+    return _arg_value(argv, "--voice") is not None and _arg_value(argv, "--input") is None
 
 
 def _same_executable(python: Path) -> bool:

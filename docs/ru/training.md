@@ -22,7 +22,7 @@ python scripts/05_train.py --voice my_voice --dataset my_voice-ru-v1 --experimen
 runs/<voice>/<experiment>/<run_id>/
 ```
 
-Внутри сохраняются `resolved_config.yaml`, `run.json`, сгенерированный Piper `config.json` с картой фонем, логи и каталог `checkpoints/`. Чтобы продолжить уже начатый запуск, используйте `06_resume.py`.
+Внутри сохраняются `resolved_config.yaml`, `run.json`, сгенерированный Piper `config.json` с картой фонем, логи и каталог `checkpoints/`. Чтобы продолжить уже начатый запуск, используйте `06_resume.py`. Один файл `.ckpt` весит ~0.8–1.0 ГБ, поэтому полный прогон `default` обычно занимает **~6–13 ГБ** в `runs/` (для сравнения: датасет в `datasets/` занимает ~65 МБ, а готовый экспорт в `exports/` — ~65–150 МБ).
 
 ## Настройка экспериментов и переопределение флагов
 

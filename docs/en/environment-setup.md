@@ -39,9 +39,10 @@ Direct dependency versions are pinned in `requirements/` (Piper `1.6.0`, Lightni
 ## GPU and CUDA
 
 An NVIDIA GPU strongly accelerates both VoxCPM2 dataset generation and Piper training:
-- `01_doctor.py` checks `torch.cuda.is_available()` and prints the detected GPU name.
+- On Windows, `00_setup.py` checks `nvidia-smi` automatically (`--cuda auto` / `TORCH_CUDA=auto`) and installs the matching CUDA PyTorch wheels (`cu128` or `cu126`) from `download.pytorch.org/whl/` into `.venv` and `.venv-generator`.
+- You can override the PyTorch build explicitly via `--cuda cu128` / `--cuda cu126` / `--cuda cpu` (or `TORCH_CUDA=...` in `.env`). If an existing environment only has a `+cpu` build, `python scripts/00_setup.py --profile train --install` (or `--all`) upgrades it to CUDA.
+- `01_doctor.py` checks `torch.cuda.is_available()` for both `train` and `generate` stages and prints the detected GPU name.
 - `TRAIN_DEVICE=auto` (default) selects CUDA when available and falls back to CPU; `--device cpu` can be passed for debugging.
-- If `pip` installed a CPU-only PyTorch wheel on your platform, install a CUDA-matching PyTorch build into `.venv` (and `.venv-generator` if using generation) following the [official PyTorch selector](https://pytorch.org/get-started/locally/), then re-run `01_doctor.py`.
 - Windows and WSL cannot share the same `.venv` directory; create separate virtual environments per OS (model weights and datasets on disk can still be shared).
 
 ## Downloading models and offline mode

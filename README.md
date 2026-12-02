@@ -15,21 +15,41 @@ Instead of recording 30+ minutes of studio audio manually, the pipeline uses [Vo
 
 [Environment setup](docs/en/environment-setup.md) · [Dataset & voice profiles](docs/en/dataset-preparation.md) · [Export & sound tuning](docs/en/export-and-tuning.md) · [All docs](docs/en/README.md)
 
+> [!NOTE]
+> **Russian defaults & adapting to other languages**
+>
+> The bundled scripts, presets, and examples are currently configured for **Russian (`ru`)** (using `ru_RU-irina-medium` / `ruslan` / `dmitri` and the 351-phrase corpus in `resources/corpora/ru/`). Treat the default configuration as a **working example**: to train a voice in another language (e.g. English), you will need to reconfigure it:
+> 1. **Replace the text corpus:** provide a phrase list in your target language and point `"corpus"` in `voices/<my_voice>/voice.yaml` to it (and update `resources/corpora/ru/eval.txt` or pass `--text-file` during synthesis).
+> 2. **Swap the base Piper checkpoint:** download a `.ckpt` + `config.json` for your language from [rhasspy/piper-checkpoints](https://huggingface.co/datasets/rhasspy/piper-checkpoints) and set `PIPER_BASE_CHECKPOINT` and `PIPER_BASE_CONFIG` in `.env` (VoxCPM2 itself supports multiple languages).
+> 3. **Update language settings:** change `"language"` in `voices/<my_voice>/voice.yaml` and `"espeak_voice"` in `configs/experiments/default.yaml` (currently `"ru"`).
+>
+> *Note: CLI status messages are currently printed in Russian; all flags support `--help`.*
+
 ### Before you start
 
-- **OS & Python:** Windows 10/11 or Linux/WSL, **Python 3.11 or 3.12**. You never need to activate virtual environments manually — every script in `scripts/` automatically runs inside the configured `.venv` or `.venv-generator`.
-- **C/C++ compiler:** required once during setup to compile Piper's `monotonic_align` extension:
-  - **Windows:** *Visual Studio Build Tools* with **Desktop development with C++**.
-  - **Linux / WSL:** `sudo apt-get install python3-venv build-essential`.
-- **GPU & disk space:** an NVIDIA GPU with CUDA is strongly recommended (~6 GB of disk space for the base Piper checkpoint and VoxCPM2 weights). If `pip` installs a CPU-only PyTorch build, install a CUDA build matching your driver — see [Environment setup](docs/en/environment-setup.md#gpu-and-cuda).
-- **FFmpeg (optional):** only needed if you convert `.mp3` / `.m4a` reference clips with `02_convert_reference.py`. Ready `.wav` clips do not require FFmpeg.
-- **Language note:** the pinned base checkpoint (`ru_RU-irina-medium`) and bundled 351-sentence corpus in `resources/corpora/ru/` target **Russian (`ru`)**. CLI status messages are currently printed in Russian; all flags support `--help`.
+1. **Install Python 3.11 or 3.12:** on Windows, download from [python.org](https://www.python.org/downloads/) and **check "Add Python to PATH"** during installation. You never need to activate virtual environments manually — every script in `scripts/` automatically runs inside the configured `.venv` or `.venv-generator`.
+2. **Install a C/C++ compiler** (required once during setup to compile Piper's `monotonic_align` extension):
+   - **Windows:** [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++**.
+   - **Linux / WSL:** `sudo apt-get install python3-venv build-essential`.
+3. **GPU & disk space:** an NVIDIA GPU with CUDA is strongly recommended, plus **~35–40 GB of free disk space** (~5.4 GB for the base Piper checkpoint and VoxCPM2 weights, ~20 GB for the two CUDA PyTorch environments, and ~6–13 GB for training checkpoints per voice). On Windows, `00_setup.py` automatically detects your NVIDIA driver via `nvidia-smi` and installs the matching CUDA PyTorch build (`--cuda auto` by default) — see [Environment setup](docs/en/environment-setup.md#gpu-and-cuda).
+4. **FFmpeg (optional):** only needed if your reference clip is `.mp3` / `.m4a` / `.ogg` instead of `.wav`.
 
-### Quick start: train your own voice in 5 steps
+### Quick start: from voice sample to `.onnx`
 
-Run all commands from the repository root in PowerShell or Bash.
+Open PowerShell (or Bash) in the repository folder and run the commands below.
 
-#### 1. Set up environments and download models
+#### 1. Set up environments and download models (once)
+
+**Fastest way (one command):** copies `.env.example` to `.env`, creates `.venv` and `.venv-generator`, downloads both models, and runs a readiness check:
+
+```powershell
+python scripts/00_setup.py --all
+# If another Python (e.g. 3.13) is default on Windows, pass Python 3.11/3.12 explicitly:
+# py -3.11 scripts/00_setup.py --all
+# python scripts/00_setup.py --all --python "C:\Path\To\Python311\python.exe"
+```
+
+Or run each step manually if you want full control:
 
 ```powershell
 Copy-Item .env.example .env          # Linux/macOS: cp .env.example .env
@@ -42,7 +62,7 @@ python scripts/02_download_models.py --for generate
 
 #### 2. Add your reference audio and transcript
 
-Put a clean `10–30 s` single-speaker recording (no background music, noise, or echo) and its **exact** UTF-8 text transcript into `voices/my_voice/references/`:
+Put a clean `10–30 s` single-speaker recording (no background music, noise, or echo) and its **exact** UTF-8 text transcript into `voices/my_voice/references/` (`my_voice` is just an example — you can use any Latin folder name, e.g. `voices/anna/references/`, with `voice.yaml` inside):
 
 ```text
 voices/my_voice/
@@ -52,7 +72,7 @@ voices/my_voice/
     └── ref_01.txt
 ```
 
-If your clip is an MP3 file, convert it to mono WAV first:
+If you want to convert an MP3 manually beforehand (requires `ffmpeg` in `PATH` or `FFMPEG_PATH=...` in `.env`; on Windows you can install it via `winget install Gyan.FFmpeg`):
 
 ```powershell
 python scripts/02_convert_reference.py --input voices/my_voice/references/sample.mp3 --output voices/my_voice/references/ref_01.wav
@@ -71,6 +91,8 @@ This synthesizes 351 Russian phrases into `datasets/my_voice-ru-v1/` and locks t
 
 ```powershell
 python scripts/05_train.py --voice my_voice --dataset my_voice-ru-v1 --experiment default
+# For a male voice, you can choose a male base checkpoint (default is irina, female):
+# python scripts/05_train.py --voice my_voice --dataset my_voice-ru-v1 --experiment default --base ruslan   # or --base dmitri
 ```
 
 The terminal prints your **exact `RUN` path**, the **TensorBoard URL** (e.g. `http://127.0.0.1:6006`), and the exact resume command. To pause with `Ctrl+C` and continue later:
@@ -87,6 +109,12 @@ python scripts/08_synthesize.py --export exports/my_voice/MY_EXPORT --text "Пр
 ```
 
 Your ready-to-use `model.onnx` and `model.onnx.json` (plus sample WAVs in `samples/`) are saved in `exports/my_voice/MY_EXPORT/`. Copy both files together into TTSBard or Piper. If the voice speaks too fast or too slow, adjust `"length_scale"` in `model.onnx.json` — no retraining needed ([tuning guide](docs/en/export-and-tuning.md#tuning-speech-speed-and-expressiveness-onnxjson)).
+
+If you are curious how much time each stage took, generate a time summary:
+
+```powershell
+python scripts/10_voice_report.py --voice my_voice   # or --all for all voices
+```
 
 ### Useful workflows
 
@@ -139,19 +167,30 @@ This project is distributed under [GPL-3.0-only](LICENSE) (upstream Piper 1.6.0 
 
 ### Перед началом
 
-- **ОС и Python:** Windows 10/11 или Linux/WSL, **Python 3.11 или 3.12**. Активировать виртуальные окружения вручную не нужно: все скрипты в `scripts/` сами запускаются через настроенный `.venv` или `.venv-generator`.
-- **Компилятор C/C++:** нужен один раз при установке для сборки расширения `monotonic_align` в Piper:
-  - **Windows:** *Visual Studio Build Tools* с компонентом **Desktop development with C++** (Разработка классических приложений на C++).
-  - **Linux / WSL:** `sudo apt-get install python3-venv build-essential`.
-- **Видеокарта и место на диске:** рекомендуется видеокарта NVIDIA с поддержкой CUDA и около ~6 ГБ свободного места под базовый чекпоинт Piper и веса VoxCPM2. Если установилась CPU-версия PyTorch, поставьте сборку под вашу версию CUDA — см. [установку окружения](docs/ru/environment-setup.md#видеокарта-и-cuda).
-- **FFmpeg (необязательно):** нужен только если исходный образец записан в `.mp3` / `.m4a` и вы конвертируете его через `02_convert_reference.py`. Для готовых `.wav` FFmpeg не требуется.
-- **Язык обучения:** закреплённый базовый чекпоинт (`ru_RU-irina-medium`) и встроенный корпус на 351 фразу в `resources/corpora/ru/` рассчитаны на **русский язык (`ru`)**. Двуязычный режим RU+EN пока вынесен в [план исследований](docs/research/bilingual-training.md).
+1. **Установите Python 3.11 или 3.12:** на Windows скачайте с [python.org](https://www.python.org/downloads/) и при установке обязательно отметьте **«Add Python to PATH»**. Активировать виртуальные окружения вручную не нужно: все скрипты в `scripts/` сами запускаются через настроенный `.venv` или `.venv-generator`.
+2. **Установите компилятор C/C++** (нужен один раз при установке для сборки расширения `monotonic_align` в Piper):
+   - **Windows:** [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) с компонентом **Desktop development with C++** (Разработка классических приложений на C++).
+   - **Linux / WSL:** `sudo apt-get install python3-venv build-essential`.
+3. **Видеокарта и место на диске:** рекомендуется видеокарта NVIDIA с поддержкой CUDA и **~35–40 ГБ свободного места** (~5.4 ГБ под базовый чекпоинт Piper и веса VoxCPM2, ~20 ГБ под два CUDA PyTorch-окружения и ~6–13 ГБ под чекпоинты при обучении одного голоса). На Windows `00_setup.py` сам определяет драйвер NVIDIA через `nvidia-smi` и ставит подходящую CUDA-сборку PyTorch (`--cuda auto` по умолчанию) — см. [установку окружения](docs/ru/environment-setup.md#видеокарта-и-cuda).
+4. **FFmpeg (необязательно):** нужен только если исходный образец записан в `.mp3` / `.m4a` / `.ogg`, а не в `.wav`.
+5. **Язык обучения:** закреплённый базовый чекпоинт (`ru_RU-irina-medium`) и встроенный корпус на 351 фразу в `resources/corpora/ru/` рассчитаны на **русский язык (`ru`)**. Двуязычный режим RU+EN пока вынесен в [план исследований](docs/research/bilingual-training.md).
 
-### Быстрый старт: свой голос за 5 шагов
+### Быстрый старт: от образца голоса до `.onnx`
 
-Все команды выполняются из корня репозитория в PowerShell или Bash.
+Откройте PowerShell (или Bash) в папке репозитория и выполните команды ниже.
 
-#### 1. Разверните окружения и скачайте модели
+#### 1. Разверните окружения и скачайте модели (один раз)
+
+**Самый простой способ (одной командой):** сам создаст `.env` из `.env.example`, развернёт `.venv` и `.venv-generator`, скачает обе модели и проверит готовность системы:
+
+```powershell
+python scripts/00_setup.py --all
+# Если в системе по умолчанию другой Python (например, 3.13), укажите Python 3.11/3.12 явно:
+# py -3.11 scripts/00_setup.py --all
+# python scripts/00_setup.py --all --python "C:\Path\To\Python311\python.exe"
+```
+
+Либо выполните установку и загрузку по шагам (если хотите контролировать каждый этап):
 
 ```powershell
 Copy-Item .env.example .env          # В Linux/macOS: cp .env.example .env
@@ -164,7 +203,7 @@ python scripts/02_download_models.py --for generate
 
 #### 2. Положите образец голоса и точную расшифровку
 
-Поместите чистую запись одного диктора (`10–30 сек` без музыки, шума и эха) и её **точную** расшифровку в кодировке UTF-8 в папку `voices/my_voice/references/`:
+Поместите чистую запись одного диктора (`10–30 сек` без музыки, шума и эха) и её **точную** расшифровку в кодировке UTF-8 в папку `voices/my_voice/references/` (`my_voice` — просто пример, можно задать любое латинское имя, например `voices/anna/references/`, вместе с файлом `voice.yaml`):
 
 ```text
 voices/my_voice/
@@ -174,7 +213,7 @@ voices/my_voice/
     └── ref_01.txt
 ```
 
-Если исходная запись в MP3, сначала конвертируйте её в mono WAV:
+Если хотите конвертировать MP3 заранее вручную (для этого нужен `ffmpeg` в `PATH` или путь `FFMPEG_PATH=...` в `.env`; на Windows можно поставить командой `winget install Gyan.FFmpeg`):
 
 ```powershell
 python scripts/02_convert_reference.py --input voices/my_voice/references/sample.mp3 --output voices/my_voice/references/ref_01.wav
@@ -193,6 +232,8 @@ python scripts/04_validate_dataset.py --dataset my_voice-ru-v1
 
 ```powershell
 python scripts/05_train.py --voice my_voice --dataset my_voice-ru-v1 --experiment default
+# Для мужского голоса можно выбрать мужской базовый чекпоинт (по умолчанию irina — женский):
+# python scripts/05_train.py --voice my_voice --dataset my_voice-ru-v1 --experiment default --base ruslan   # или --base dmitri
 ```
 
 В терминале появятся **точный путь `RUN`**, адрес **TensorBoard** (например, `http://127.0.0.1:6006`) и готовая команда для продолжения. Остановить обучение можно через `Ctrl+C`, а продолжить с последнего целого сохранения — командой:
@@ -209,6 +250,12 @@ python scripts/08_synthesize.py --export exports/my_voice/MY_EXPORT --text "Пр
 ```
 
 Готовые файлы `model.onnx` и `model.onnx.json` (а также контрольные записи в `samples/`) появятся в `exports/my_voice/MY_EXPORT/`. Переносите оба файла вместе в TTSBard или Piper. Если голос звучит слишком быстро или медленно, подстройте `"length_scale"` прямо в `model.onnx.json` без переобучения — см. [инструкцию по настройке звучания](docs/ru/export-and-tuning.md#тонкая-настройка-голоса-после-экспорта-onnxjson).
+
+Если интересно посмотреть, сколько времени занял каждый этап, можно собрать сводный отчёт:
+
+```powershell
+python scripts/10_voice_report.py --voice my_voice   # или --all по всем голосам
+```
 
 ### Частые сценарии
 

@@ -27,6 +27,58 @@
         }
       ]
     },
+    "piper-base-ruslan": {
+      "directory": "piper/ru_RU-ruslan-medium",
+      "revision": "d9dcad1bab528e4cb78c823999b7fb4a591ce11e",
+      "license": "See MODEL_CARD; source dataset license must be checked before redistribution",
+      "source": "https://huggingface.co/datasets/rhasspy/piper-checkpoints",
+      "files": [
+        {
+          "path": "base.ckpt",
+          "url": "https://huggingface.co/datasets/rhasspy/piper-checkpoints/resolve/d9dcad1bab528e4cb78c823999b7fb4a591ce11e/ru/ru_RU/ruslan/medium/epoch=2436-step=1724372.ckpt",
+          "sha256": "8b7b7702000fd7ca25bdcbd0565cdf984181ff5766393c5d04f1448e91459f36",
+          "size": 845898392
+        },
+        {
+          "path": "config.json",
+          "url": "https://huggingface.co/datasets/rhasspy/piper-checkpoints/resolve/d9dcad1bab528e4cb78c823999b7fb4a591ce11e/ru/ru_RU/ruslan/medium/config.json",
+          "sha256": "a35b111a1b923241ba0585393092d6c7ab28ca0b9ec38d3b68ae38a65e65b869",
+          "size": 6856
+        },
+        {
+          "path": "MODEL_CARD",
+          "url": "https://huggingface.co/datasets/rhasspy/piper-checkpoints/resolve/d9dcad1bab528e4cb78c823999b7fb4a591ce11e/ru/ru_RU/ruslan/medium/MODEL_CARD",
+          "sha256": "28f5c0381c1234eb17bfd77e77f893b008948c29bc351fb811abd2d6a69e7662",
+          "size": 313
+        }
+      ]
+    },
+    "piper-base-dmitri": {
+      "directory": "piper/ru_RU-dmitri-medium",
+      "revision": "d9dcad1bab528e4cb78c823999b7fb4a591ce11e",
+      "license": "See MODEL_CARD; source dataset license must be checked before redistribution",
+      "source": "https://huggingface.co/datasets/rhasspy/piper-checkpoints",
+      "files": [
+        {
+          "path": "base.ckpt",
+          "url": "https://huggingface.co/datasets/rhasspy/piper-checkpoints/resolve/d9dcad1bab528e4cb78c823999b7fb4a591ce11e/ru/ru_RU/dmitri/medium/epoch=1999-step=92000.ckpt",
+          "sha256": "913da6478263a8d016c259618cceb17ae29d8dca0a66b63071cc261e6fb51a82",
+          "size": 849329588
+        },
+        {
+          "path": "config.json",
+          "url": "https://huggingface.co/datasets/rhasspy/piper-checkpoints/resolve/d9dcad1bab528e4cb78c823999b7fb4a591ce11e/ru/ru_RU/dmitri/medium/config.json",
+          "sha256": "c222cea43db9b4994a65346043b7a6ec3f90bcd655cfb278ae3bed5781aa39fa",
+          "size": 5968
+        },
+        {
+          "path": "MODEL_CARD",
+          "url": "https://huggingface.co/datasets/rhasspy/piper-checkpoints/resolve/d9dcad1bab528e4cb78c823999b7fb4a591ce11e/ru/ru_RU/dmitri/medium/MODEL_CARD",
+          "sha256": "4da875aca6642bd96f0327705e874cbbcc44bc1790ee1d08b3fc0eb266523e5d",
+          "size": 454
+        }
+      ]
+    },
     "voxcpm2": {
       "directory": "generator/voxcpm2",
       "revision": "32279effe8c19989596f05d353d1447f51d9e915",

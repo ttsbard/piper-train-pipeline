@@ -361,6 +361,8 @@ def main_train() -> None:
     parser.add_argument("--max-epochs", type=int)
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--device", choices=["auto", "gpu", "cpu"])
+    parser.add_argument("--base", choices=["irina", "ruslan", "dmitri"], default=None,
+                        help="базовый русский чекпоинт: irina (жен., по умолчанию), ruslan или dmitri (муж.)")
     parser.add_argument("--no-dashboard", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -379,7 +381,8 @@ def main_train() -> None:
     if parameters["batch_size"] < 1 or parameters["checkpoint_every_steps"] < 1:
         raise PipelineError("batch_size и checkpoint_every_steps должны быть положительными.")
     if args.no_dashboard: parameters["tensorboard"] = False
-    base, base_config = piper_paths(settings, download=(not args.dry_run and settings.boolean("AUTO_DOWNLOAD_MODELS", True)))
+    base, base_config = piper_paths(settings, download=(not args.dry_run and settings.boolean("AUTO_DOWNLOAD_MODELS", True)),
+                                    base_name=args.base)
     config = {"voice_id": voice, "experiment_id": experiment, "dataset_path": str(dataset),
               "dataset_fingerprint": fingerprint, "split_signature": split_signature(dataset),
               "parameters": parameters, "base_checkpoint": str(base), "base_checkpoint_sha256": sha256(base),

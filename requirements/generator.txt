@@ -4,4 +4,5 @@ torch==2.11.0
 torchaudio==2.11.0
 numpy==2.4.6
 soundfile==0.14.0
-scipy==1.18.0
+scipy==1.17.1; python_version < "3.12"
+scipy==1.18.0; python_version >= "3.12"
