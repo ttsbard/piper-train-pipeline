@@ -15,15 +15,19 @@ Instead of recording 30+ minutes of studio audio manually, the pipeline uses [Vo
 
 [Environment setup](docs/en/environment-setup.md) · [Dataset & voice profiles](docs/en/dataset-preparation.md) · [Export & sound tuning](docs/en/export-and-tuning.md) · [All docs](docs/en/README.md)
 
-> [!NOTE]
-> **Russian defaults & adapting to other languages**
->
-> The bundled scripts, presets, and examples are currently configured for **Russian (`ru`)** (using `ru_RU-irina-medium` / `ruslan` / `dmitri` and the 351-phrase corpus in `resources/corpora/ru/`). Treat the default configuration as a **working example**: to train a voice in another language (e.g. English), you will need to reconfigure it:
-> 1. **Replace the text corpus:** provide a phrase list in your target language and point `"corpus"` in `voices/<my_voice>/voice.yaml` to it (and update `resources/corpora/ru/eval.txt` or pass `--text-file` during synthesis).
-> 2. **Swap the base Piper checkpoint:** download a `.ckpt` + `config.json` for your language from [rhasspy/piper-checkpoints](https://huggingface.co/datasets/rhasspy/piper-checkpoints) and set `PIPER_BASE_CHECKPOINT` and `PIPER_BASE_CONFIG` in `.env` (VoxCPM2 itself supports multiple languages).
-> 3. **Update language settings:** change `"language"` in `voices/<my_voice>/voice.yaml` and `"espeak_voice"` in `configs/experiments/default.yaml` (currently `"ru"`).
->
-> *Note: CLI status messages are currently printed in Russian; all flags support `--help`.*
+> [!WARNING]
+> **Out of the box, only Russian (`ru`) is supported.** Following the quick start as-is will train a Russian voice. For English or any other language you **must** replace the text corpus, the base Piper checkpoint, and the `espeak_voice` setting first — otherwise training will not produce a usable voice. CLI status messages are also printed in Russian (all flags support `--help`).
+
+<details>
+<summary><b>How to adapt the pipeline to another language</b></summary>
+
+The bundled presets use `ru_RU-irina-medium` / `ruslan` / `dmitri` and the 351-phrase corpus in `resources/corpora/ru/`. Treat them as a working example and reconfigure:
+
+1. **Replace the text corpus:** provide a phrase list in your target language and point `"corpus"` in `voices/<my_voice>/voice.yaml` to it (and update `resources/corpora/ru/eval.txt` or pass `--text-file` during synthesis).
+2. **Swap the base Piper checkpoint:** download a `.ckpt` + `config.json` for your language from [rhasspy/piper-checkpoints](https://huggingface.co/datasets/rhasspy/piper-checkpoints) and set `PIPER_BASE_CHECKPOINT` and `PIPER_BASE_CONFIG` in `.env` (VoxCPM2 itself supports multiple languages).
+3. **Update language settings:** change `"language"` in `voices/<my_voice>/voice.yaml` and `"espeak_voice"` in `configs/experiments/default.yaml` (currently `"ru"`).
+
+</details>
 
 ### Before you start
 
@@ -101,6 +105,18 @@ The terminal prints your **exact `RUN` path**, the **TensorBoard URL** (e.g. `ht
 python scripts/06_resume.py --run runs/my_voice/default/MY_RUN --checkpoint last
 ```
 
+`MY_RUN` is a placeholder: replace it with the run folder name, e.g. `runs/my_voice/default/20261201T133438Z-1017dae9`. If you lost the terminal output, pick the newest folder in `runs/my_voice/default/` (names start with a UTC timestamp).
+
+> [!TIP]
+> **How to track training progress.** The `default` preset allows up to `max_epochs: 1000` and does **not** stop on its own early — you decide when the voice is good enough.
+> - **Epochs:** open the TensorBoard URL from the terminal (usually http://127.0.0.1:6006) → **Scalars**. The `epoch` value is your main progress indicator (out of `max_epochs`); the current step and epoch are also written to `runs/.../logs/train.log`.
+> - **`val_loss`:** should go down and then flatten out. Once it has stopped improving noticeably, you can stop with `Ctrl+C`.
+> - **Checkpoints:** `runs/.../checkpoints/best-*.ckpt` is kept for the lowest `val_loss` (top 3), plus periodic saves every 100 steps in `checkpoints/periodic/`.
+> - **Audio tab:** TensorBoard periodically logs synthesized samples — listen to them to hear the voice improving without exporting.
+> - **Quality check:** export `--checkpoint best` and listen — the final judgement is always by ear. If not satisfied, resume training with `06_resume.py`.
+>
+> Closed the browser tab? The URL is saved in `runs/.../tensorboard.json`. More details: [Training & TensorBoard](docs/en/training.md).
+
 #### 5. Export to `.onnx` and test your voice
 
 ```powershell
@@ -108,7 +124,7 @@ python scripts/07_export.py --run runs/my_voice/default/MY_RUN --checkpoint best
 python scripts/08_synthesize.py --export exports/my_voice/MY_EXPORT --text "Привет, проверяем обученный голос."
 ```
 
-Your ready-to-use `model.onnx` and `model.onnx.json` (plus sample WAVs in `samples/`) are saved in `exports/my_voice/MY_EXPORT/`. Copy both files together into TTSBard or Piper. If the voice speaks too fast or too slow, adjust `"length_scale"` in `model.onnx.json` — no retraining needed ([tuning guide](docs/en/export-and-tuning.md#tuning-speech-speed-and-expressiveness-onnxjson)).
+Your ready-to-use `model.onnx` and `model.onnx.json` (plus sample WAVs in `samples/`) are saved in `exports/my_voice/MY_EXPORT/` (`MY_EXPORT` is the folder name printed by `07_export.py`; the newest folder in `exports/my_voice/`). Copy both files together into TTSBard or Piper. If the voice speaks too fast or too slow, adjust `"length_scale"` in `model.onnx.json` — no retraining needed ([tuning guide](docs/en/export-and-tuning.md#tuning-speech-speed-and-expressiveness-onnxjson)).
 
 If you are curious how much time each stage took, generate a time summary:
 
@@ -242,6 +258,18 @@ python scripts/05_train.py --voice my_voice --dataset my_voice-ru-v1 --experimen
 python scripts/06_resume.py --run runs/my_voice/default/MY_RUN --checkpoint last
 ```
 
+`MY_RUN` — заглушка: подставьте имя папки запуска, например `runs/my_voice/default/20261201T133438Z-1017dae9`. Если вывод терминала потерялся, возьмите самую свежую папку в `runs/my_voice/default/` (имена начинаются с отметки времени UTC).
+
+> [!TIP]
+> **Как следить за прогрессом обучения.** Пресет `default` разрешает до `max_epochs: 1000` и **сам рано не останавливается** — момент остановки выбираете вы.
+> - **Эпохи:** откройте адрес TensorBoard из терминала (обычно http://127.0.0.1:6006) → вкладка **Scalars**. Значение `epoch` — главный индикатор прогресса (из `max_epochs`); текущие шаг и эпоха также пишутся в `runs/.../logs/train.log`.
+> - **`val_loss`:** должен снижаться, а затем выйти на плато. Когда он перестал заметно улучшаться, обучение можно остановить через `Ctrl+C`.
+> - **Чекпоинты:** в `runs/.../checkpoints/best-*.ckpt` хранятся 3 лучших по `val_loss`, плюс периодические сохранения каждые 100 шагов в `checkpoints/periodic/`.
+> - **Вкладка Audio:** TensorBoard периодически сохраняет примеры синтеза — слушайте их, чтобы оценить прогресс голоса без экспорта.
+> - **Проверка качества:** экспортируйте `--checkpoint best` и послушайте — итоговая оценка всегда на слух. Если не устраивает — продолжите обучение через `06_resume.py`.
+>
+> Закрыли вкладку? Адрес сохранён в `runs/.../tensorboard.json`. Подробнее: [Обучение и TensorBoard](docs/ru/training.md).
+
 #### 5. Экспортируйте в `.onnx` и послушайте результат
 
 ```powershell
@@ -249,7 +277,7 @@ python scripts/07_export.py --run runs/my_voice/default/MY_RUN --checkpoint best
 python scripts/08_synthesize.py --export exports/my_voice/MY_EXPORT --text "Привет, проверяем обученный голос."
 ```
 
-Готовые файлы `model.onnx` и `model.onnx.json` (а также контрольные записи в `samples/`) появятся в `exports/my_voice/MY_EXPORT/`. Переносите оба файла вместе в TTSBard или Piper. Если голос звучит слишком быстро или медленно, подстройте `"length_scale"` прямо в `model.onnx.json` без переобучения — см. [инструкцию по настройке звучания](docs/ru/export-and-tuning.md#тонкая-настройка-голоса-после-экспорта-onnxjson).
+Готовые файлы `model.onnx` и `model.onnx.json` (а также контрольные записи в `samples/`) появятся в `exports/my_voice/MY_EXPORT/` (`MY_EXPORT` — имя папки, которое печатает `07_export.py`; это самая свежая папка в `exports/my_voice/`). Переносите оба файла вместе в TTSBard или Piper. Если голос звучит слишком быстро или медленно, подстройте `"length_scale"` прямо в `model.onnx.json` без переобучения — см. [инструкцию по настройке звучания](docs/ru/export-and-tuning.md#тонкая-настройка-голоса-после-экспорта-onnxjson).
 
 Если интересно посмотреть, сколько времени занял каждый этап, можно собрать сводный отчёт:
 
